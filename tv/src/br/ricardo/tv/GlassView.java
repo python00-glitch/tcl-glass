@@ -49,8 +49,14 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final Life life = new Life();
     private volatile boolean alive = true;
     private float intro = -1;                // segundos da abertura; -1 = não está tocando
+    private boolean small;                   // abertura desenhada em 2/3 do tamanho
     private boolean seen;                    // a tela inicial já foi fotografada para o mergulho
-    private int logoTex, homeTex, homeFbo, out;
+    private int logoTex, homeTex, homeFbo, cellTex, midTex, midFbo, out;
+    private final Opening op = new Opening();
+    private final ByteBuffer cells = ByteBuffer.allocateDirect(Opening.GRID * Opening.GRID * 4);
+    private long began;                      // a abertura segue o relógio da música: se um quadro atrasa, ela pula, não arrasta
+    private int beats;
+    private Runnable sing;
     private Bitmap logo;
     volatile boolean asleep;                 // só o mar de pontos na tela
     private int rest;                        // quadros desde que tudo parou
@@ -62,6 +68,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         this.renderWidth = renderWidth;
         this.tooSlow = tooSlow;
         period = 1f / Math.max(24, hz);
+        small = ctx.getSharedPreferences("tela", 0).getBoolean("intro_small", false);
         screen = new Screen(ctx, renderWidth);
         setEGLContextClientVersion(2);
         getHolder().setFixedSize(renderWidth, renderWidth * 9 / 16);
@@ -101,9 +108,9 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     /** Toca a abertura por cima de tudo. */
-    void intro() {
+    void intro(final Runnable first) {
         final Bitmap b = screen.logo();
-        onGl(new Runnable() { @Override public void run() { logo = b; intro = 0; seen = false; logoTex = homeTex = 0; } });
+        onGl(new Runnable() { @Override public void run() { logo = b; intro = 0; seen = false; logoTex = homeTex = midTex = 0; began = 0; sing = first; } });
     }
 
     /** Uma tecla durante o descanso só acorda a tela. */
@@ -250,7 +257,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         cardTex = new int[0];
         ready = true;
         tick = 0;
-        logoTex = homeTex = 0;                   // a abertura refaz as texturas dela
+        logoTex = homeTex = midTex = 0;                   // a abertura refaz as texturas dela
         seen = false;
         if (scene != null) uploadScene();
         uploadCards();
@@ -332,7 +339,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         rest = busy ? 0 : rest + 1;
 
         GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, quad);
-        if (intro >= 0 && opening(Math.min(dt, .05f), busy)) return;
+        if (intro >= 0 && opening(now)) return;
         if (life.sea < 1) everything(busy);
         if (life.sea > 0) {
             GLES20.glEnable(GLES20.GL_BLEND);
@@ -345,11 +352,34 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     /** Um quadro da abertura; false quando ela acabou e a tela normal já deve aparecer. */
-    private boolean opening(float dt, boolean busy) {
-        intro += dt;
-        boolean over = intro >= 2.7f;
-        if (!over) {
-            if (logoTex == 0) { logoTex = Gl.texture(); Gl.upload(logoTex, logo); homeTex = Gl.texture(); homeFbo = target(homeTex, width); }
+    private boolean opening(long now) {
+        if (logoTex == 0) {                           // tudo o que pesa vem antes do primeiro quadro
+            logoTex = Gl.texture();
+            Gl.upload(logoTex, logo);
+            homeTex = Gl.texture();
+            homeFbo = target(homeTex, width);
+            cellTex = Gl.texture();
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST);
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST);
+            midTex = Gl.texture();
+            midFbo = target(midTex, width * 2 / 3);
+            began = 0;
+            beats = 0;
+        }
+        if (began == 0 && beats++ == 2) {             // imagem na tela: agora a música
+            began = now;
+            beats = 0;
+            if (sing != null) sing.run();
+            sing = null;
+        }
+        intro = began == 0 ? 0 : (now - began) / 1e9f;
+        // a TV não acompanhou os primeiros quadros: desenha com menos pontos e lembra disso nas próximas
+        if (beats > 0 && intro > .35f) {
+            float fps = beats / intro;
+            beats = -1;
+            if (fps * period < .85f) { small = true; getContext().getSharedPreferences("tela", 0).edit().putBoolean("intro_small", true).apply(); }
+        } else if (began != 0 && beats >= 0) beats++;
+        if (intro < Opening.END) {
             if (!seen && intro > 1.5f) {              // uma foto só: o mergulho não redesenha a tela inteira a cada quadro
                 seen = true;
                 out = homeFbo;
@@ -363,21 +393,49 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
             start.use();
             start.i("home", 0);
             start.i("logo", 1);
-            start.f("flip", 1);
+            start.f("flip", small ? -1 : 1);
+            op.at(intro);
             start.f("t", intro);
+            start.f("lens", op.halfX, op.halfY);
+            start.f("look", op.zoom, op.base, op.radius);
+            start.f("dive", op.dive, op.scale, op.into, op.size);
+            start.f("open", op.open);
+            start.f("fade", op.fade);
+            start.f("thick", op.thick);
+            start.i("cells", 2);
+            cells.clear();
+            cells.put(op.cells).position(0);
+            Gl.bind(2, cellTex);
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, Opening.GRID, Opening.GRID, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, cells);
             start.f("light", theme.light ? 1 : 0);
             start.f("paper", a[0], a[1], a[2]);
             start.f("ink", b[0], b[1], b[2]);
             start.f("acc", c[0], c[1], c[2]);
             Gl.bind(1, logoTex);
             Gl.bind(0, homeTex);
+            if (small) { GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, midFbo); GLES20.glViewport(0, 0, width * 2 / 3, width * 2 / 3 * 9 / 16); }
+            else { GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0); GLES20.glViewport(0, 0, width, width * 9 / 16); }
             box(start, 0, 0, 1600, 900);
+            if (small) {
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+                GLES20.glViewport(0, 0, width, width * 9 / 16);
+                img.use();
+                img.i("art", 0);
+                img.f("flip", 1);
+                img.f("rot", 1, 0);
+                img.f("alpha", 1);
+                Gl.bind(0, midTex);
+                picture(img, 0, 0, 1600, 900);
+            }
             return true;
         }
         intro = -1;
         Gl.delete(logoTex);
         Gl.delete(homeTex);
-        GLES20.glDeleteFramebuffers(1, new int[]{homeFbo}, 0);
+        Gl.delete(cellTex);
+        Gl.delete(midTex);
+        Gl.bind(0, 0);
+        GLES20.glDeleteFramebuffers(2, new int[]{homeFbo, midFbo}, 0);
         logo = null;
         return false;
     }

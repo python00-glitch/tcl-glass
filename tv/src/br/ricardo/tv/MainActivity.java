@@ -146,10 +146,16 @@ public final class MainActivity extends Activity {
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
         registerReceiver(clock, f);
+        maybeIntro();
         build();
         load(false);
+        if (SystemClock.uptimeMillis() < introUntil) handler.postDelayed(new Runnable() { @Override public void run() { if (front) settle(); } }, 3200);
+        else settle();
+    }
+
+    /** O que pode esperar a abertura terminar. */
+    private void settle() {
         watch();
-        maybeIntro();
         if (prefs.getBoolean("wemo", false)) wemo(null);         // confere se o comando local segue de pé
     }
 
@@ -538,8 +544,9 @@ public final class MainActivity extends Activity {
         final Theme was = theme;
         new Thread() {
             @Override public void run() {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
                 final Info i = Info.load(key, city, was == Theme.KIDS);
-                runOnUiThread(new Runnable() {
+                handler.postDelayed(new Runnable() {
                     @Override public void run() {
                         if (isDestroyed() || was != theme) return;
                         if (i.listProblem != null && !info.titles.isEmpty()) i.titles.addAll(info.titles);   // mantém o que já tinha
@@ -548,7 +555,7 @@ public final class MainActivity extends Activity {
                         asked = false;
                         build();
                     }
-                });
+                }, Math.max(0, introUntil - SystemClock.uptimeMillis()));
             }
         }.start();
     }
@@ -913,11 +920,13 @@ public final class MainActivity extends Activity {
                         .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
                 song.setDataSource(f.getFileDescriptor(), f.getStartOffset(), f.getLength());
                 song.setVolume(.8f, .8f);
-                song.prepare();                      // pronta antes do primeiro quadro: som e imagem saem juntos
-                song.start();
+                song.prepare();                      // só toca quando o primeiro quadro aparecer
             } catch (Exception e) { stopSong(); }    // sem som, a abertura toca do mesmo jeito
-        view.intro();
+        final android.media.MediaPlayer mine = song;
+        introUntil = SystemClock.uptimeMillis() + 3200;
+        view.intro(new Runnable() { @Override public void run() { try { if (mine != null) mine.start(); } catch (IllegalStateException e) { } } });
     }
+    private long introUntil;                         // até lá, nada pesado na tela
     private android.media.MediaPlayer song;
     private void stopSong() { if (song != null) song.release(); song = null; }
     private boolean slept;
