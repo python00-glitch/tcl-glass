@@ -46,6 +46,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService pictures = Executors.newSingleThreadExecutor(new ThreadFactory() {
         @Override public Thread newThread(final Runnable r) { return new Thread() { @Override public void run() { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); r.run(); } }; }
     });
+    private final ExecutorService words = Executors.newSingleThreadExecutor();
     private final ExecutorService lines = Executors.newSingleThreadExecutor();      // linhas dos painéis, fora da tela
     private final BroadcastReceiver clock = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { view.strip(GlassView.TOP, view.screen.header(info)); load(false); }
@@ -79,8 +80,8 @@ public final class MainActivity extends Activity {
     /** Escolhe a tela: na resolução que a TV usa para apps (ou a pedida), sempre com a maior frequência do painel. */
     private void createView() {
         Display d = getWindowManager().getDefaultDisplay();
-        if (prefs.getInt("tuned", 0) < 104)         // o desenho mudou: mede de novo, sem as escolhas da versão lenta
-            prefs.edit().putInt("tuned", 104).remove("res").remove("auto").remove("level").apply();
+        if (prefs.getInt("tuned", 0) < 106)         // o desenho mudou: mede de novo, sem as escolhas da versão lenta
+            prefs.edit().putInt("tuned", 106).remove("auto").remove("level").apply();
         int want = prefs.getInt("res", 0) > 0 ? prefs.getInt("res", 0) : prefs.getInt("auto", 0);
         Display.Mode now = d.getMode(), best = now;
         int target = now.getPhysicalWidth();
@@ -100,7 +101,7 @@ public final class MainActivity extends Activity {
         int width = want > 0 ? want : Math.max(1280, Math.min(3840, Math.max(size.x, size.y)));
         view = new GlassView(this, width, hz, new Runnable() {
             @Override public void run() {
-                prefs.edit().putInt("auto", view.renderWidth > 1920 ? 1920 : 1280).putInt("level", view.renderWidth > 1920 ? 0 : 1).apply();
+                prefs.edit().putInt("auto", view.renderWidth > 1920 ? 1920 : 1280).putInt("level", view.renderWidth > 1920 ? 0 : 2).apply();
                 recreate();
             }
         });
@@ -180,6 +181,7 @@ public final class MainActivity extends Activity {
         if (sfx != null) sfx.release();      // pode fechar antes de abrir (veja onCreate)
         pictures.shutdownNow();
         lines.shutdownNow();
+        words.shutdownNow();
         if (setup != null) setup.close();
         super.onDestroy();
     }
@@ -192,7 +194,7 @@ public final class MainActivity extends Activity {
                 if (prefs.getBoolean("adb", false) && !monitor.linked()) monitor.link(1500);
                 while (front && mine == request) {
                     if (!view.asleep && prefs.getBoolean("hud", true) && SystemClock.uptimeMillis() > hintUntil) {
-                        final Bitmap b = view.screen.hud(monitor.line(view.fps, view.level, hz, view.renderWidth));
+                        final Bitmap b = view.screen.hud(monitor.line(view.speed(), view.level, hz, view.renderWidth));
                         view.strip(GlassView.HUD, b);
                     }
                     try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
@@ -317,7 +319,7 @@ public final class MainActivity extends Activity {
     private void show(Panel p) { panels.add(p); render(p); }
 
     private void render(Panel p) {
-        view.word(view.screen.word(p.title, p.about, p.more, 6), accent());
+        speak(p.title, p.about, p.more, 6, accent());
         fill(p);
     }
     private void fill(Panel p) {
@@ -418,11 +420,23 @@ public final class MainActivity extends Activity {
         if (panel() != null || listening) return;
         if (nav.row() != CARDS) {
             Tile t = focused();
-            view.word(view.screen.word(t.label, t.about, ""), t.led);
+            speak(t.label, t.about, "", 3, t.led);
             return;
         }
         Info.Title t = info.titles.get(nav.col());
-        view.word(view.screen.word(t.name, t.meta, t.overview), cardColor(nav.col()));
+        speak(t.name, t.meta, t.overview, 3, cardColor(nav.col()));
+    }
+    private final java.util.concurrent.atomic.AtomicInteger spoken = new java.util.concurrent.atomic.AtomicInteger();
+    /** Monta a palavra fora da tela. Navegando rápido, só a última é desenhada. */
+    private void speak(final String name, final String about, final String more, final int most, final int color) {
+        final int mine = spoken.incrementAndGet();
+        words.execute(new Runnable() {
+            @Override public void run() {
+                if (spoken.get() != mine) return;
+                Screen.Word w = view.screen.word(name, about, more, most);
+                if (spoken.get() == mine) view.word(w, color);
+            }
+        });
     }
     private int cardColor(int i) { return i < tint.length && tint[i] != 0 ? theme.visible(tint[i]) : theme.dot; }
 
@@ -740,6 +754,7 @@ public final class MainActivity extends Activity {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { systemVoice(); return; }
         listening = true;
         heard = "";
+        spoken.incrementAndGet();
         view.word(view.screen.word("Pode falar", "O Claude está ouvindo", "Aperte qualquer tecla para cancelar"), CLAUDE);
         ear = SpeechRecognizer.createSpeechRecognizer(this);
         ear.setRecognitionListener(new RecognitionListener() {
@@ -777,6 +792,7 @@ public final class MainActivity extends Activity {
         List<String> said = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
         if (!listening || said == null || said.isEmpty() || said.get(0).isEmpty() || said.get(0).equals(heard)) return;
         heard = said.get(0);
+        spoken.incrementAndGet();
         view.word(view.screen.word(heard, "", ""), CLAUDE);
     }
 
@@ -880,6 +896,7 @@ public final class MainActivity extends Activity {
         asked = false;
         build();
         for (int i = 0; i < p.items.size(); i++) p.items.get(i).checked = Theme.values()[i] == t;
+        spoken.incrementAndGet();
         view.word(view.screen.word(p.title, p.about, ""), accent());
         for (Panel.Item x : p.items) redraw(x);
         if (kids) load(true);
@@ -922,7 +939,7 @@ public final class MainActivity extends Activity {
         p.add("Abertura ao ligar", new Runnable() {
             @Override public void run() { prefs.edit().putBoolean("intro", !opening).apply(); if (!opening) playIntro(); }
         }).detail(opening ? "ligada" : "desligada");
-        p.add("Fluidez", new Runnable() { @Override public void run() { view.setLevel(0); if (prefs.getInt("auto", 0) > 0) { prefs.edit().remove("auto").apply(); recreate(); } } }).detail(view.level == 0 ? "máxima" : "economia");
+        p.add("Fluidez", new Runnable() { @Override public void run() { view.setLevel(0); if (prefs.getInt("auto", 0) > 0) { prefs.edit().remove("auto").apply(); recreate(); } } }).detail(view.level < 3 ? view.level == 0 ? "máxima" : "ajustada para 60 fps" : "economia");
         p.add("Resolução", new Runnable() {
             @Override public void run() { prefs.edit().putInt("res", res == 0 ? 1920 : res == 1920 ? 1280 : 0).putInt("level", 0).apply(); recreate(); }
         }).detail(res == 0 ? prefs.getInt("auto", 0) == 1280 ? "automática, em 720p" : "automática" : res * 9 / 16 + "p");

@@ -108,7 +108,7 @@ final class Monitor {
         rx = bytes; at = t;
         add(out, "Temp", temp);
         add(out, "Tela", (fps > 0 ? Math.round(fps) + " fps em " : "") + Math.round(hz) + " Hz, " + width * 9 / 16 + "p"
-                + (level == 0 ? "" : " (economia)"));
+                + (level < 3 ? "" : " (economia)"));
         return out.toString();
     }
 

@@ -24,7 +24,9 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
     final Screen screen;
     final int renderWidth;
     volatile float fps;
-    volatile int level;           // 0 completo, 1 refração a cada 3 quadros, 2 vidro sem refração
+    volatile int level;           // 0 a 2: camada do vidro com menos pontos (textos sempre nítidos); 3: vidro sem refração
+    private static final int[] WIDTHS = {1280, 1120, 960};
+    private volatile long moved;  // último quadro em movimento
     private final float period;   // segundos entre quadros do painel
     private final Runnable tooSlow;
 
@@ -135,6 +137,9 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         onGl(new Runnable() { @Override public void run() { life.touch(); } });
         return true;
     }
+
+    /** Quadros por segundo do movimento mais recente; 0 com a tela parada, que desenha menos de propósito. */
+    float speed() { return System.nanoTime() - moved < 2_500_000_000L ? fps : 0; }
 
     /** Liga ou desliga as animações de repouso. */
     void alive(boolean on) { alive = on; onGl(new Runnable() { @Override public void run() { } }); }
@@ -324,13 +329,14 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float avg = slowSum / slowCount;
         slowCount = 0;
         slowSum = 0;
-        if (avg < period * 1.4f || avg < .019f) { slowRuns = 0; return; }
+        // busca os 60: os primeiros passos quase não se notam; os últimos, só se estiver lento de verdade
+        if (avg < period * (level < 2 ? 1.06f : 1.35f)) { slowRuns = 0; return; }
         if (++slowRuns < 2) return;     // só reage se a lentidão se repetir
         slowRuns = 0;
-        if (pinned && level > 0) return;
-        if (!pinned && (renderWidth > 1920 || level == 1 && renderWidth > 1280)) {   // menos pontos antes de abrir mão do vidro
+        if (pinned && level >= 2) return;
+        if (!pinned && (renderWidth > 1920 || level == 2 && renderWidth > 1280)) {   // menos pontos antes de abrir mão do vidro
             slowCount = -10_000; post(tooSlow); }
-        else if (level < 2) getContext().getSharedPreferences("tela", 0).edit().putInt("level", ++level).apply();
+        else if (level < 3) getContext().getSharedPreferences("tela", 0).edit().putInt("level", ++level).apply();
     }
 
     /** Calcula os 64x36 pontos da malha; paper() os desenha quantas vezes precisar no mesmo quadro. */
@@ -394,10 +400,11 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         if (last != 0) {
             boolean moving = getRenderMode() == RENDERMODE_CONTINUOUSLY;     // em repouso o ritmo é baixo de propósito
             if (moving && intro < 0) { govern(dt); spanSum += dt; }
+            if (moving) moved = now;
             if (moving && ++shown >= 30) { fps = shown / spanSum; shown = 0; spanSum = 0; }
         }
         last = now;
-        motion.lite = lite || level >= 2;
+        motion.lite = lite || level >= 3;
         boolean busy = motion.step(Math.min(dt, .05f));
         life.step(Math.min(dt, .1f), busy || intro >= 0, alive);
         asleep = life.sea > .3f;
@@ -541,7 +548,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
             }
         }
         // 1. O que pesa (pontos, cartões e vidro) em até 1280 de largura
-        int want = Math.min(width, level == 0 ? 1280 : 1120);
+        int want = Math.min(width, WIDTHS[Math.min(level, 2)]);
         if (want < width && want != heavyW) {
             Gl.delete(heavyTex);
             if (heavyFbo != 0) GLES20.glDeleteFramebuffers(1, new int[]{heavyFbo}, 0);

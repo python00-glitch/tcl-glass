@@ -14,13 +14,15 @@ final class Screen {
     private static final Locale BR = new Locale("pt", "BR");
 
     private final Typeface font;
+    private final android.content.res.AssetManager assets;
     private final Map<String, String> icons = new HashMap<>();
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     volatile Theme theme = Theme.BLACK;
     final float k;     // pixels por unidade de desenho
 
     Screen(Context ctx, int width) {
-        font = Typeface.createFromAsset(ctx.getAssets(), "Funnel.ttf");
+        assets = ctx.getAssets();
+        font = Typeface.createFromAsset(assets, "Funnel.ttf");
         for (String l : Gl.text(ctx, "icons.txt").split("\n"))
             if (l.indexOf(' ') > 0) icons.put(l.substring(0, l.indexOf(' ')), l.substring(l.indexOf(' ') + 1));
         k = width / 1600f;
@@ -41,9 +43,16 @@ final class Screen {
         return c;
     }
 
+    private final Map<Integer, Typeface> weights = new HashMap<>();
+    /** Cada peso da letra é montado uma vez só: refazer a cada texto custava caro na navegação rápida. */
+    private Typeface weight(int w) {
+        Typeface t = weights.get(w);
+        if (t == null) weights.put(w, t = new Typeface.Builder(assets, "Funnel.ttf").setFontVariationSettings("'wght' " + w).build());
+        return t == null ? font : t;
+    }
+
     private void set(int weight, float size, float alpha) {
-        p.setTypeface(font);
-        p.setFontVariationSettings("'wght' " + weight);
+        p.setTypeface(weight(weight));
         p.setTextSize(size);
         p.setLetterSpacing(size > 50 ? -.032f : 0);
         p.setTextAlign(Paint.Align.LEFT);
