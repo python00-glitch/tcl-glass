@@ -18,7 +18,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
     static final int TOP = 0, HUD = 1, CODE = 2;                           // faixas de texto
     private static final float[][] AT = {{0, 0, 1600, 100}, {0, 798, 1600, 44}, {90, 486, 270, 270}};
     private static final int SOFT = 160;                         // cópia minúscula: o fosco do painel
-    private static final int SMALL = 960;                        // cópia pequena do fundo, só para a borda do vidro
+    private static final int SMALL = 640;                        // cópia pequena do fundo, só para a borda do vidro
 
     final Screen screen;
     final int renderWidth;
@@ -37,6 +37,11 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private int wordTex, oldTex;
     private Bitmap[] rows = new Bitmap[0];
     private int[] rowTex = new int[0];
+    private int heavyTex, heavyFbo, heavyW, fine;      // camada do vidro; largura do que está sendo desenhado
+    private float way = 1;                             // -1 ao desenhar em textura
+    private long born;
+    private int slowRuns;
+    boolean pinned;                                    // a pessoa escolheu a resolução: não mudar
     private int softTex, softFbo, blankTex, gridTex, gridFbo;
     private Motion motion;
     private Theme theme = Theme.BLACK, before = Theme.BLACK;
@@ -125,7 +130,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
     /** Liga ou desliga as animações de repouso. */
     void alive(boolean on) { alive = on; onGl(new Runnable() { @Override public void run() { } }); }
 
-    void setLevel(final int l) { level = l; getContext().getSharedPreferences("tela", 0).edit().putInt("level_103", l).apply(); onGl(new Runnable() { @Override public void run() { slowCount = 0; slowSum = 0; } }); }
+    void setLevel(final int l) { level = l; getContext().getSharedPreferences("tela", 0).edit().putInt("level", l).apply(); onGl(new Runnable() { @Override public void run() { slowCount = 0; slowSum = 0; } }); }
 
     void show(final Scene s, final int focus, final int card) {
         onGl(new Runnable() {
@@ -263,6 +268,8 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         artTex = new int[0];
         cardTex = new int[0];
         ready = true;
+        heavyTex = heavyFbo = heavyW = 0;
+        born = System.nanoTime();
         tick = 0;
         logoTex = homeTex = midTex = 0;                   // a abertura refaz as texturas dela
         seen = false;
@@ -290,16 +297,20 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     /** Mede os quadros em movimento e reduz o gasto se a TV não acompanha. */
     private void govern(float dt) {
+        if (System.nanoTime() - born < 5_000_000_000L) return;      // abrindo: carregar filmes não é lentidão do desenho
         if (dt > .3f) return;           // pausa isolada (carregou uma imagem)
         slowSum += dt;
         if (++slowCount < 45) return;
         float avg = slowSum / slowCount;
         slowCount = 0;
         slowSum = 0;
-        if (avg < period * 1.4f || avg < .019f) return;
-        if (renderWidth > 1920 || level == 1 && renderWidth > 1280) {   // menos pontos antes de abrir mão do vidro
+        if (avg < period * 1.4f || avg < .019f) { slowRuns = 0; return; }
+        if (++slowRuns < 2) return;     // só reage se a lentidão se repetir
+        slowRuns = 0;
+        if (pinned && level > 0) return;
+        if (!pinned && (renderWidth > 1920 || level == 1 && renderWidth > 1280)) {   // menos pontos antes de abrir mão do vidro
             slowCount = -10_000; post(tooSlow); }
-        else if (level < 2) getContext().getSharedPreferences("tela", 0).edit().putInt("level_103", ++level).apply();
+        else if (level < 2) getContext().getSharedPreferences("tela", 0).edit().putInt("level", ++level).apply();
     }
 
     /** Calcula os 64x36 pontos da malha; paper() os desenha quantas vezes precisar no mesmo quadro. */
@@ -345,7 +356,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         bg.f("sea", sea);
         bg.f("cover", cover);
         bg.f("clock", life.drift * .01f);
-        bg.f("px", (flip < 0 ? SMALL : width) / 1600f);
+        bg.f("px", fine / 1600f);
         box(bg, 0, 0, 1600, 900);
     }
 
@@ -374,6 +385,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
             GLES20.glViewport(0, 0, width, width * 9 / 16);
             if (life.sea >= 1) GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
             GLES20.glEnable(GLES20.GL_BLEND);
+            fine = width;
             paper(1, 1, life.sea);
         }
         if (busy) return;
@@ -480,6 +492,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo);
             GLES20.glViewport(0, 0, SMALL, SMALL * 9 / 16);
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);   // sem isto a placa recarrega o quadro antigo antes de desenhar
+            fine = SMALL;
             paper(-1, 0, 1);
             if (open > .01f) {
                 GLES20.glEnable(GLES20.GL_BLEND);
@@ -494,14 +507,44 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 box(blur, 0, 0, 1600, 900);
             }
         }
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, out);
-        GLES20.glViewport(0, 0, width, width * 9 / 16);
+        // 1. O que pesa (pontos, cartões e vidro) em até 1280 de largura
+        int want = Math.min(width, level == 0 ? 1280 : 1120);
+        if (want < width && want != heavyW) {
+            Gl.delete(heavyTex);
+            if (heavyFbo != 0) GLES20.glDeleteFramebuffers(1, new int[]{heavyFbo}, 0);
+            heavyTex = Gl.texture();
+            heavyFbo = target(heavyTex, want);
+            heavyW = want;
+        }
+        boolean apart = want < width;
+        way = apart ? -1 : 1;
+        fine = want;
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, apart ? heavyFbo : out);
+        GLES20.glViewport(0, 0, want, want * 9 / 16);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
-        paper(1, 0, 1);
+        paper(way, 0, 1);
         GLES20.glEnable(GLES20.GL_BLEND);
+        fan(way);
+        if (open < .99f) dock(1 - open);
+        if (open > .01f) list(open);
 
+        // 2. Por cima, na resolução da TV: textos, ícones e o ponto
+        way = 1;
+        fine = width;
         img.use();
         img.i("art", 0);
+        if (apart) {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, out);
+            GLES20.glViewport(0, 0, width, width * 9 / 16);
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+            GLES20.glDisable(GLES20.GL_BLEND);
+            img.f("flip", 1);
+            img.f("rot", 1, 0);
+            img.f("alpha", 1);
+            Gl.bind(0, heavyTex);
+            picture(img, 0, 0, 1600, 900);
+            GLES20.glEnable(GLES20.GL_BLEND);
+        }
         img.f("flip", 1);
         img.f("rot", 1, 0);
         img.f("alpha", 1);
@@ -510,8 +553,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
             Gl.bind(0, stripTex[i]);
             picture(img, AT[i][0], AT[i][1], AT[i][2], AT[i][3]);
         }
-        fan(1);
-        if (open < .99f) dock(1 - open);
+        if (open < .99f) icons(1 - open);
         if (strips[CODE] != null && open > .01f) {
             img.use();
             img.f("alpha", open);
@@ -528,7 +570,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         Gl.bind(0, wordTex);
         picture(letters, Screen.WORD_X, Screen.WORD_Y, Screen.WORD_W, Screen.WORD_H);
 
-        if (open > .01f) list(open);
+        if (open > .01f) lines(open);
         dot.use();
         dot.f("flip", 1);
         dot.f("px", width / 1600f);
@@ -543,10 +585,11 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         glass.use();
         glass.i("bg", 0);
         glass.i("art", 1);
-        glass.f("flip", 1);
+        glass.f("flip", way);
         glass.f("lite", motion.lite ? 1 : 0);
         glass.f("light", theme.light ? 1 : 0);
-        glass.f("px", width / 1600f);
+        glass.f("px", fine / 1600f);
+        Gl.bind(1, blankTex);           // os ícones vêm depois, nítidos
         glass.f("run", motion.run);
         Gl.bind(0, smallTex);
     }
@@ -566,13 +609,13 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         sheet.use();
         sheet.i("bg", 0);
         sheet.i("soft", 1);
-        sheet.f("flip", 1);
+        sheet.f("flip", way);
         sheet.f("rc", x + Panel.W / 2, Panel.Y + h / 2, Panel.W / 2, h / 2);
         sheet.f("paper", c[0], c[1], c[2]);
         sheet.f("alpha", open);
         sheet.f("light", theme.light ? 1 : 0);
         sheet.f("lite", motion.lite ? 1 : 0);
-        sheet.f("px", width / 1600f);
+        sheet.f("px", fine / 1600f);
         Gl.bind(1, softTex);
         Gl.bind(0, smallTex);
         box(sheet, x - 90, Panel.Y - 70, Panel.W + 180, h + 190);
@@ -590,7 +633,24 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         glass.f("led", motion.color[0].v, motion.color[1].v, motion.color[2].v);
         Gl.bind(1, blankTex);
         box(glass, x + 14 - 40, y - Panel.ROW / 2 - 40, Panel.W + 52, Panel.ROW + 80);
+    }
 
+    /** Ícones dos botões, acompanhando o vidro. */
+    private void icons(float alpha) {
+        img.use();
+        img.f("alpha", alpha);
+        float[] r = motion.rects;
+        for (int i = 0; i < motion.n; i++) {
+            float z = 1 + .06f * motion.open[i].v;
+            boolean app = i < scene.apps;
+            Gl.bind(0, artTex[i]);
+            box(img, r[i * 4] + r[i * 4 + 2] / 2, r[i * 4 + 1] + r[i * 4 + 3] / 2, (app ? scene.appW : Dock.TOOL_W) / 2 * z, (app ? Dock.APPS_H : Dock.TOOLS_H) / 2f * z);
+        }
+    }
+
+    /** Textos das linhas do painel. */
+    private void lines(float open) {
+        float x = Panel.X + 90 * (1 - open), top = Panel.Y + Panel.PAD;
         img.use();
         img.i("art", 0);
         img.f("flip", 1);
@@ -622,7 +682,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         card.use();
         card.i("art", 0);
         card.f("flip", flip);
-        card.f("px", (flip < 0 ? SMALL : width) / 1600f);
+        card.f("px", fine / 1600f);
         card.f("shade", theme.shade);
         int mid = Math.round(motion.pos.v);
         for (int i = Math.min(cardTex.length - 1, mid + 8); i > mid; i--) one(i);
@@ -671,7 +731,6 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         glass.f("glow", glow);
         glass.f("press", i == motion.focus ? motion.press : 1);
         color(i);
-        Gl.bind(1, artTex[i]);
         float pad = 66 * glow + 6;
         box(glass, cx - hw - pad, cy - hh - pad, (hw + pad) * 2, (hh + pad) * 2);
     }

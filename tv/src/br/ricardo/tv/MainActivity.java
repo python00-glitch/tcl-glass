@@ -76,7 +76,9 @@ public final class MainActivity extends Activity {
     /** Escolhe a tela: na resolução que a TV usa para apps (ou a pedida), sempre com a maior frequência do painel. */
     private void createView() {
         Display d = getWindowManager().getDefaultDisplay();
-        int want = prefs.getInt("res", 0);
+        if (prefs.getInt("tuned", 0) < 104)         // o desenho mudou: mede de novo, sem as escolhas da versão lenta
+            prefs.edit().putInt("tuned", 104).remove("res").remove("auto").remove("level").apply();
+        int want = prefs.getInt("res", 0) > 0 ? prefs.getInt("res", 0) : prefs.getInt("auto", 0);
         Display.Mode now = d.getMode(), best = now;
         int target = now.getPhysicalWidth();
         if (want > 0) for (Display.Mode m : d.getSupportedModes()) if (m.getPhysicalWidth() == want) target = want;
@@ -95,12 +97,13 @@ public final class MainActivity extends Activity {
         int width = want > 0 ? want : Math.max(1280, Math.min(3840, Math.max(size.x, size.y)));
         view = new GlassView(this, width, hz, new Runnable() {
             @Override public void run() {
-                prefs.edit().putInt("res", view.renderWidth > 1920 ? 1920 : 1280).putInt("level_103", view.renderWidth > 1920 ? 0 : 1).apply();
+                prefs.edit().putInt("auto", view.renderWidth > 1920 ? 1920 : 1280).putInt("level", view.renderWidth > 1920 ? 0 : 1).apply();
                 recreate();
             }
         });
+        view.pinned = prefs.getInt("res", 0) > 0;
         view.screen.theme = theme;
-        view.level = prefs.getInt("level_103", 0);
+        view.level = prefs.getInt("level", 0);
         look();
         view.setSoundEffectsEnabled(false);
         setContentView(view);
@@ -873,10 +876,10 @@ public final class MainActivity extends Activity {
         p.add("Abertura ao ligar", new Runnable() {
             @Override public void run() { prefs.edit().putBoolean("intro", !opening).apply(); if (!opening) playIntro(); }
         }).detail(opening ? "ligada" : "desligada");
-        p.add("Fluidez", new Runnable() { @Override public void run() { view.setLevel(0); if (res == 1280) { prefs.edit().putInt("res", 0).apply(); recreate(); } } }).detail(view.level == 0 ? "máxima" : "economia");
+        p.add("Fluidez", new Runnable() { @Override public void run() { view.setLevel(0); if (prefs.getInt("auto", 0) > 0) { prefs.edit().remove("auto").apply(); recreate(); } } }).detail(view.level == 0 ? "máxima" : "economia");
         p.add("Resolução", new Runnable() {
-            @Override public void run() { prefs.edit().putInt("res", res == 0 ? 3840 : res == 3840 ? 1920 : 0).apply(); recreate(); }
-        }).detail(res == 0 ? "automática" : res * 9 / 16 + "p");
+            @Override public void run() { prefs.edit().putInt("res", res == 0 ? 1920 : res == 1920 ? 1280 : 0).putInt("level", 0).apply(); recreate(); }
+        }).detail(res == 0 ? prefs.getInt("auto", 0) == 1280 ? "automática, em 720p" : "automática" : res * 9 / 16 + "p");
         p.add("Digitar a chave e a cidade", new Runnable() { @Override public void run() { askKey(); } });
         p.add("Sobre", new Runnable() { @Override public void run() { about(); } }).stay();
         show(p);
