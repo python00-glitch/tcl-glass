@@ -30,6 +30,11 @@ final class Screen {
         return Bitmap.createBitmap(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), Bitmap.Config.ARGB_8888);
     }
 
+    /** Só a transparência do texto; a cor entra no desenho. Largura múltipla de 4, como a placa exige. */
+    private Bitmap mask(float w, float h) {
+        return Bitmap.createBitmap((Math.round(w * k) + 3) / 4 * 4, Math.max(1, Math.round(h * k)), Bitmap.Config.ALPHA_8);
+    }
+
     private Canvas canvas(Bitmap b) {
         Canvas c = new Canvas(b);
         c.scale(k, k);
@@ -74,7 +79,7 @@ final class Screen {
 
     synchronized Word word(String name, String about, String more, int most) {
         Word w = new Word();
-        w.bitmap = sheet(WORD_W, WORD_H);
+        w.bitmap = mask(WORD_W, WORD_H);
         Canvas c = canvas(w.bitmap);
         List<String> lines = null;
         float size = 156, max = WORD_W - 30;
@@ -109,7 +114,7 @@ final class Screen {
 
     /** Hora e data à esquerda, clima à direita: 1600x100. */
     synchronized Bitmap header(Info info) {
-        Bitmap b = sheet(1600, 100);
+        Bitmap b = mask(1600, 100);
         Canvas c = canvas(b);
         Date now = new Date();
         String time = new SimpleDateFormat("HH:mm", BR).format(now);
@@ -132,7 +137,7 @@ final class Screen {
 
     /** Linha de consumo, 1600x44. Cada item é "nome\nvalor". */
     synchronized Bitmap hud(String line) {
-        Bitmap b = sheet(1600, 44);
+        Bitmap b = mask(1600, 44);
         if (line.isEmpty()) return b;
         Canvas c = canvas(b);
         float x = 90;
@@ -218,8 +223,9 @@ final class Screen {
 
     /** Cartão enquanto a imagem não chega (ou com um aviso). */
     synchronized Bitmap blank(String message) {
-        Bitmap b = Bitmap.createBitmap(780, 439, Bitmap.Config.ARGB_8888);
+        Bitmap b = Bitmap.createBitmap(576, 324, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
+        c.scale(576 / 780f, 576 / 780f);
         c.drawColor(theme.light ? 0xffffffff : 0xff26272c);
         set(540, 44, .9f);
         float y = 90;

@@ -1,8 +1,8 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title TCL Glass 1.0.4
-echo === Instalador do TCL Glass 1.0.4 ===
+title TCL Glass 1.0.5
+echo === Instalador do TCL Glass 1.0.5 ===
 echo.
 set "ADB="
 if exist "%~dp0platform-tools\adb.exe" set "ADB=%~dp0platform-tools\adb.exe"
@@ -46,7 +46,7 @@ if defined CHAVE set "EXTRA=--es tmdb '%CHAVE%'"
 if defined CIDADE set "EXTRA=%EXTRA% --es city '%CIDADE%'"
 "%ADB%" -s %IP%:5555 shell "am start -n br.ricardo.tv/.MainActivity %EXTRA%" >nul
 echo.
-echo Versao que esta na TV agora (tem que ser 1.0.4):
+echo Versao que esta na TV agora (tem que ser 1.0.5):
 "%ADB%" -s %IP%:5555 shell "dumpsys package br.ricardo.tv | grep versionName"
 echo.
 echo Gravando a ficha da TV em ficha.txt, para usar se algo falhar...

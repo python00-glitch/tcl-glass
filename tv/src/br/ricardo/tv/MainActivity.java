@@ -43,7 +43,10 @@ public final class MainActivity extends Activity {
     private boolean down, held, front;
     private float hz = 60;
     private final Handler handler = new Handler();
-    private final ExecutorService pictures = Executors.newFixedThreadPool(2);
+    private final ExecutorService pictures = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        @Override public Thread newThread(final Runnable r) { return new Thread() { @Override public void run() { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); r.run(); } }; }
+    });
+    private final ExecutorService lines = Executors.newSingleThreadExecutor();      // linhas dos painéis, fora da tela
     private final BroadcastReceiver clock = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { view.strip(GlassView.TOP, view.screen.header(info)); load(false); }
     };
@@ -176,6 +179,7 @@ public final class MainActivity extends Activity {
         if (sfx != null) unregisterReceiver(screenOff);
         if (sfx != null) sfx.release();      // pode fechar antes de abrir (veja onCreate)
         pictures.shutdownNow();
+        lines.shutdownNow();
         if (setup != null) setup.close();
         super.onDestroy();
     }
@@ -218,6 +222,13 @@ public final class MainActivity extends Activity {
     private void build() {
         PackageManager pm = getPackageManager();
         List<ResolveInfo> all = launchable();
+        // voltou de um app e nada mudou: a tela já está pronta
+        StringBuilder same = new StringBuilder(theme.id).append(prefs.getInt("sound_mode", 0)).append(home());
+        for (ResolveInfo r : all) same.append(r.activityInfo.packageName).append(',');
+        TvInputManager inputs = (TvInputManager) getSystemService(Context.TV_INPUT_SERVICE);
+        if (inputs != null) for (TvInputInfo in : inputs.getTvInputList()) if (in.getType() == TvInputInfo.TYPE_HDMI) same.append(in.getId()).append(in.loadCustomLabel(this));
+        if (nav != null && same.toString().equals(built)) { titles(); return; }
+        built = same.toString();
         apps.clear();
         shown.clear();
         // o Echo Music, quando chega depois, entra na tela sozinho uma única vez
@@ -263,14 +274,29 @@ public final class MainActivity extends Activity {
 
         float[] at = new float[(apps.size() + tools.size()) * 4];
         Dock.layout(new float[at.length / 4], apps.size(), at);
-        float[] top = new float[info.titles.size()], one = new float[apps.size()], two = new float[tools.size()];
+        float[] one = new float[apps.size()], two = new float[tools.size()];
         for (int i = 0; i < one.length; i++) one[i] = at[i * 4] + at[i * 4 + 2] / 2;
         for (int i = 0; i < two.length; i++) two[i] = at[(one.length + i) * 4] + at[(one.length + i) * 4 + 2] / 2;
+        rowOne = one;
+        rowTwo = two;
+        navigate();
+        view.show(new Scene(view.screen, apps, tools), flat(), nav.col(CARDS));
+        titles();
+    }
+    private String built = "";               // o que a tela mostra agora, para não refazer à toa
+    private float[] rowOne, rowTwo;
+    private void navigate() {
         Nav old = nav;
-        nav = new Nav(new float[][]{top, one, two});
+        nav = new Nav(new float[][]{new float[info.titles.size()], rowOne, rowTwo});
         if (old != null) for (int r = 0; r < 3; r++) nav.set(r, old.col(r));
         nav.go(old == null ? HOME : old.row());
-        view.show(new Scene(view.screen, apps, tools), flat(), nav.col(CARDS));
+    }
+    /** Hora, clima, filmes e a palavra; os botões ficam como estão. */
+    private void titles() {
+        int before = flat();
+        navigate();
+        if (flat() != before) view.focus(flat());
+        if (nav.row() == CARDS) view.slide(nav.col());
         view.strip(GlassView.TOP, view.screen.header(info));
         if (!prefs.getBoolean("hud", true)) view.strip(GlassView.HUD, view.screen.hud(""));
         if (!asked) cards();
@@ -297,7 +323,7 @@ public final class MainActivity extends Activity {
     private void fill(Panel p) {
         p.sel = Math.max(0, Math.min(p.items.size() - 1, p.sel));
         view.sheet(p.items.size(), p.sel, true);
-        for (int i = Math.max(0, p.sel - 9); i < Math.min(p.items.size(), p.sel + 10); i++) view.row(i, view.screen.row(p.items.get(i)));
+        for (int i = Math.max(0, p.sel - 9); i < Math.min(p.items.size(), p.sel + 10); i++) line(p, i);
     }
     private int accent() { return nav.row() == CARDS ? cardColor(nav.col()) : focused().led; }
 
@@ -309,12 +335,26 @@ public final class MainActivity extends Activity {
         sfx.hover(.3f);
         view.sheet(p.items.size(), p.sel, false);
         int ahead = p.sel + (p.sel > old ? 9 : -9);       // prepara a linha que está para aparecer
-        if (ahead >= 0 && ahead < p.items.size()) view.row(ahead, view.screen.row(p.items.get(ahead)));
+        if (ahead >= 0 && ahead < p.items.size()) line(p, ahead);
     }
 
     private void redraw(Panel.Item it) {
         int i = panel() == null ? -1 : panel().items.indexOf(it);
-        if (i >= 0) view.row(i, view.screen.row(it));
+        if (i >= 0) line(panel(), i);
+    }
+    private volatile Panel onScreen;
+    /** Desenha uma linha em segundo plano (ícones de apps demoram) e entrega se o painel ainda for o mesmo. */
+    private void line(final Panel p, final int i) {
+        final Panel.Item it = p.items.get(i);
+        onScreen = p;
+        lines.execute(new Runnable() {
+            @Override public void run() {
+                if (onScreen != p) return;
+                if (it.icon == null && it.app != null) it.icon = art(it.app);
+                Bitmap b = view.screen.row(it);
+                if (onScreen == p) view.row(i, b);
+            }
+        });
     }
 
     private void back() {
@@ -392,16 +432,18 @@ public final class MainActivity extends Activity {
         final Bitmap[] mine = cards = new Bitmap[Math.max(1, n)];
         final int[] colors = tint = new int[n];
         if (n == 0) mine[0] = view.screen.blank(info.listProblem == null ? "Buscando filmes e séries" : info.listProblem);
-        for (int i = 0; i < n; i++) mine[i] = view.screen.blank(info.titles.get(i).name);
+        final String[] names = new String[n];
+        for (int i = 0; i < n; i++) names[i] = info.titles.get(i).name;
         view.cards(mine);
         for (int i = 0; i < n; i++) {
             final int at = i;
             final String url = info.titles.get(i).image;
             pictures.execute(new Runnable() {
                 @Override public void run() {
-                    Bitmap b = cards == mine ? picture(url) : null;
-                    if (b == null) return;
-                    colors[at] = Scene.ledOf(b);
+                    if (cards != mine) return;
+                    Bitmap b = picture(url);
+                    if (b != null) colors[at] = Scene.ledOf(b);
+                    else b = view.screen.blank(names[at]);
                     view.card(at, b, mine);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
@@ -431,7 +473,11 @@ public final class MainActivity extends Activity {
                     for (int i = 0; i < all.length - 60; i++) all[i].delete();
                 }
             }
-            return BitmapFactory.decodeFile(f.getPath());
+            Bitmap b = BitmapFactory.decodeFile(f.getPath());
+            if (b == null || b.getWidth() <= 576) return b;
+            Bitmap small = Bitmap.createScaledBitmap(b, 576, Math.max(1, b.getHeight() * 576 / b.getWidth()), true);   // o maior tamanho em que o cartão aparece
+            b.recycle();
+            return small;
         } catch (Exception e) {
             return null;
         }
@@ -555,7 +601,7 @@ public final class MainActivity extends Activity {
                         info = i;
                         if (i.weatherProblem != null || i.listProblem != null && !key.isEmpty()) loaded = System.currentTimeMillis() - 3540_000;   // tenta em 1 minuto
                         asked = false;
-                        build();
+                        titles();
                     }
                 }, Math.max(0, introUntil - SystemClock.uptimeMillis()));
             }
@@ -673,7 +719,7 @@ public final class MainActivity extends Activity {
                     build();
                 }
             });
-            it.icon = art(r);
+            it.app = r;
             it.checked = add && shown.contains(pkg);
         }
         show(p);
@@ -976,7 +1022,7 @@ public final class MainActivity extends Activity {
                 for (final String pkg : open.keySet()) {
                     ResolveInfo r = can.get(pkg);
                     final Panel.Item it = p.add(r.loadLabel(pm).toString(), null).detail(Math.max(1, open.get(pkg) / 1024) + " MB").stay();
-                    it.icon = r.loadIcon(pm);
+                    it.app = r;
                     it.action = new Runnable() { @Override public void run() { stop(Collections.singletonMap(pkg, it)); } };
                     lines.put(pkg, it);
                 }

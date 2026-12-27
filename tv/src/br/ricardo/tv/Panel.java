@@ -12,7 +12,8 @@ final class Panel {
     static final class Item {
         final String label;
         String detail = "";
-        Drawable icon;
+        volatile Drawable icon;
+        android.content.pm.ResolveInfo app;      // ícone carregado só quando a linha aparece
         boolean checked, stay;       // stay: não fecha o painel ao escolher
         int level = -1;              // 0..10: linha com medidor, mudada com as setas
         Runnable action;

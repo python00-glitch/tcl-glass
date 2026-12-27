@@ -7,6 +7,7 @@ import android.opengl.GLSurfaceView;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.util.Arrays;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
@@ -37,16 +38,18 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private int wordTex, oldTex;
     private Bitmap[] rows = new Bitmap[0];
     private int[] rowTex = new int[0];
+    private boolean[] rowNew = new boolean[0], cardNew = new boolean[0];
+    private final int[] plain = new int[2];               // cartão ainda sem imagem, em fundo escuro e claro
     private int heavyTex, heavyFbo, heavyW, fine;      // camada do vidro; largura do que está sendo desenhado
     private float way = 1;                             // -1 ao desenhar em textura
     private long born;
     private int slowRuns;
     boolean pinned;                                    // a pessoa escolheu a resolução: não mudar
-    private int softTex, softFbo, blankTex, gridTex, gridFbo;
+    private int hazeTex, hazeFbo, softTex, softFbo, blankTex, gridTex, gridFbo;
     private Motion motion;
     private Theme theme = Theme.BLACK, before = Theme.BLACK;
     private float fromX = 800, fromY = 450;
-    private Gl start, cell, img, glass, card, bg, letters, dot, sheet, blur;
+    private Gl start, text, tent, cell, img, glass, card, bg, letters, dot, sheet, blur;
     private int smallTex, fbo, width, tick, shown, slowCount;
     private long last;
     private float slowSum, spanSum;
@@ -86,14 +89,20 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private interface Change { void on(Motion m); }
 
     private void onGl(final Runnable r) {
-        queueEvent(new Runnable() {
-            @Override public void run() {
-                r.run();
-                if (getRenderMode() != RENDERMODE_CONTINUOUSLY) last = 0;
-                setRenderMode(RENDERMODE_CONTINUOUSLY);
-            }
-        });
+        jobs.add(r);
         requestRender();
+    }
+    /**
+     * Pedidos da tela, feitos no começo do quadro seguinte. Não pode ser queueEvent: ao voltar de um app ele roda antes de
+     * a placa ter uma superfície, e os ícones enviados nessa hora ficavam pretos.
+     */
+    private final java.util.concurrent.ConcurrentLinkedQueue<Runnable> jobs = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private int budget;                    // pontos de imagem que ainda cabem neste quadro
+    private boolean waiting;               // sobrou imagem para o próximo
+    private boolean fits(Bitmap b) {
+        if (budget <= 0) { waiting = true; return false; }
+        budget -= b.getWidth() * b.getHeight();
+        return true;
     }
     private void move(final Change c) { onGl(new Runnable() { @Override public void run() { if (motion != null) c.on(motion); } }); }
 
@@ -178,8 +187,8 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         onGl(new Runnable() {
             @Override public void run() {
                 if (cards != owner) return;        // a lista já mudou
-                cards[i] = b;
-                if (ready) Gl.upload(cardTex[i], b);
+                cards[i] = b;                      // vai para a placa quando for aparecer, uma por quadro
+                cardNew[i] = true;
             }
         });
     }
@@ -195,6 +204,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     for (int t : rowTex) Gl.delete(t);
                     rows = new Bitmap[count];
                     rowTex = new int[count];
+                    rowNew = new boolean[count];
                 }
                 if (motion != null) motion.sheet(Math.min(count, Panel.LINES), sel, Panel.scroll(sel, count),
                         Panel.X + 36, Panel.Y + Panel.PAD, Panel.ROW, jump);
@@ -206,9 +216,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
             @Override public void run() {
                 if (i >= rows.length) return;
                 rows[i] = b;
-                if (!ready) return;
-                if (rowTex[i] == 0) rowTex[i] = Gl.texture();
-                Gl.upload(rowTex[i], b);
+                rowNew[i] = true;
             }
         });
     }
@@ -227,7 +235,8 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private void uploadCards() {
         for (int t : cardTex) Gl.delete(t);
         cardTex = new int[cards.length];
-        for (int i = 0; i < cards.length; i++) { cardTex[i] = Gl.texture(); Gl.upload(cardTex[i], cards[i]); }
+        cardNew = new boolean[cards.length];
+        Arrays.fill(cardNew, true);
     }
 
     @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
@@ -236,6 +245,8 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         cell = new Gl(c, "quad.vert", "cell.frag");
         img = new Gl(c, "img.vert", "img.frag");
         letters = new Gl(c, "img.vert", "word.frag");
+        text = new Gl(c, "img.vert", "text.frag");
+        tent = new Gl(c, "quad.vert", "tent.frag");
         bg = new Gl(c, "quad.vert", "dots.frag");
         dot = new Gl(c, "quad.vert", "dot.frag");
         glass = new Gl(c, "quad.vert", "glass.frag");
@@ -255,6 +266,8 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         GLES20.glDisable(GLES20.GL_DITHER);
         softTex = Gl.texture();
         softFbo = target(softTex, SOFT);
+        hazeTex = Gl.texture();
+        hazeFbo = target(hazeTex, SOFT);
         for (int i = 0; i < 3; i++) { stripTex[i] = Gl.texture(); if (strips[i] != null) Gl.upload(stripTex[i], strips[i]); }
         wordTex = Gl.texture();
         oldTex = Gl.texture();
@@ -263,7 +276,14 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         blankTex = Gl.texture();
         Gl.upload(blankTex, none);
         rowTex = new int[rows.length];
-        for (int i = 0; i < rows.length; i++) if (rows[i] != null) { rowTex[i] = Gl.texture(); Gl.upload(rowTex[i], rows[i]); }
+        rowNew = new boolean[rows.length];
+        Arrays.fill(rowNew, true);
+        for (int i = 0; i < 2; i++) {
+            plain[i] = Gl.texture();
+            none.eraseColor(i == 0 ? 0xff26272c : 0xffffffff);
+            Gl.upload(plain[i], none);
+        }
+        none.eraseColor(0);
         Gl.upload(wordTex, word == null ? none : word.bitmap);
         artTex = new int[0];
         cardTex = new int[0];
@@ -361,6 +381,13 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     @Override public void onDrawFrame(GL10 gl) {
+        for (Runnable r; (r = jobs.poll()) != null; ) {
+            r.run();
+            if (getRenderMode() != RENDERMODE_CONTINUOUSLY) last = 0;
+            setRenderMode(RENDERMODE_CONTINUOUSLY);
+        }
+        budget = 200_000;
+        waiting = false;
         if (scene == null || motion == null) { GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT); return; }
         long now = System.nanoTime();
         float dt = last == 0 ? period : (now - last) / 1e9f;
@@ -388,7 +415,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
             fine = width;
             paper(1, 1, life.sea);
         }
-        if (busy) return;
+        if (busy || waiting && life.sea < 1) return;
         setRenderMode(RENDERMODE_WHEN_DIRTY);
         removeCallbacks(next);
         if (life.moving(alive)) postDelayed(next, life.sea >= 1 ? 60 : level == 0 ? 25 : 45);
@@ -488,7 +515,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         GLES20.glDisable(GLES20.GL_BLEND);
         float near = motion.focus < 0 ? .35f : 1, open = Math.max(0, Math.min(1, motion.sheet.v));
         cells(near, 0);
-        if (busy ? tick++ % (level == 0 ? 2 : 3) == 0 : rest % 3 == 1) {
+        if (busy ? tick++ % (level == 0 ? 2 : 3) == 0 : rest % (open > .99f ? 6 : 3) == 1) {      // painel parado: o reflexo quase não muda
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo);
             GLES20.glViewport(0, 0, SMALL, SMALL * 9 / 16);
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);   // sem isto a placa recarrega o quadro antigo antes de desenhar
@@ -497,7 +524,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
             if (open > .01f) {
                 GLES20.glEnable(GLES20.GL_BLEND);
                 fan(-1);
-                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, softFbo);
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, hazeFbo);
                 GLES20.glViewport(0, 0, SOFT, SOFT * 9 / 16);
                 GLES20.glDisable(GLES20.GL_BLEND);
                 blur.use();
@@ -505,6 +532,12 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 blur.f("flip", -1);
                 Gl.bind(0, smallTex);
                 box(blur, 0, 0, 1600, 900);
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, softFbo);
+                tent.use();
+                tent.i("art", 0);
+                tent.f("flip", -1);
+                Gl.bind(0, hazeTex);
+                box(tent, 0, 0, 1600, 900);
             }
         }
         // 1. O que pesa (pontos, cartões e vidro) em até 1280 de largura
@@ -548,10 +581,16 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         img.f("flip", 1);
         img.f("rot", 1, 0);
         img.f("alpha", 1);
+        float[] ink = Theme.rgb(theme.ink);
+        text.use();
+        text.i("art", 0);
+        text.f("flip", 1);
+        text.f("rot", 1, 0);
+        text.f("ink", ink[0], ink[1], ink[2]);
         for (int i = 0; i < 2; i++) {
             if (strips[i] == null) continue;
             Gl.bind(0, stripTex[i]);
-            picture(img, AT[i][0], AT[i][1], AT[i][2], AT[i][3]);
+            picture(text, AT[i][0], AT[i][1], AT[i][2], AT[i][3]);
         }
         if (open < .99f) icons(1 - open);
         if (strips[CODE] != null && open > .01f) {
@@ -565,6 +604,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         letters.f("flip", 1);
         letters.f("rot", 1, 0);
         letters.f("v", motion.word);
+        letters.f("ink", ink[0], ink[1], ink[2]);
         if (motion.word < 1) { letters.f("leaving", 1); Gl.bind(0, oldTex); picture(letters, Screen.WORD_X, Screen.WORD_Y, Screen.WORD_W, Screen.WORD_H); }
         letters.f("leaving", 0);
         Gl.bind(0, wordTex);
@@ -657,6 +697,11 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         img.f("rot", 1, 0);
         for (int i = Math.max(0, (int) motion.scroll.v - 1); i < Math.min(rows.length, motion.scroll.v + Panel.LINES + 1); i++) {
             float at = i - motion.scroll.v;
+            if (rowNew[i] && rows[i] != null && fits(rows[i])) {
+                if (rowTex[i] == 0) rowTex[i] = Gl.texture();
+                Gl.upload(rowTex[i], rows[i]);
+                rowNew[i] = false;
+            }
             if (rowTex[i] == 0) continue;
             // as linhas entram uma depois da outra e somem suavemente nas pontas
             float in = Math.max(0, Math.min(1, open * 2.2f - .12f * at)), edge = Math.min(1, Math.min(at + 1, motion.lines.v - at));
@@ -700,7 +745,12 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
         card.f("soft", soft);
         card.f("dim", Math.max(.5f, 1 - .14f * d) * (.72f + .28f * motion.on.v));
         card.f("alpha", Math.min(1, c[1] / 24) * (1 - .35f * Math.max(0, Math.min(1, motion.sheet.v))));
-        Gl.bind(0, cardTex[i]);
+        if (cardNew[i] && cards[i] != null && fits(cards[i])) {
+            if (cardTex[i] == 0) cardTex[i] = Gl.texture();
+            Gl.upload(cardTex[i], cards[i]);
+            cardNew[i] = false;
+        }
+        Gl.bind(0, cardTex[i] == 0 ? plain[theme.light ? 1 : 0] : cardTex[i]);
         box(card, c[0] - hw - 5 - pad, Strip.MID - hh - 5 - pad, hw * 2 + 10 + pad * 2, hh * 2 + 10 + pad * 2.4f);
     }
 
