@@ -2,8 +2,9 @@ precision highp float;
 uniform sampler2D bg, art;
 uniform int mode;           // 1 botão de vidro, 2 gota líquida
 uniform vec4 rc, rc2;       // centro e meia medida (rc2 = cauda da gota)
-uniform vec3 led;
-uniform float glow, press, alpha, lite, px, light, run;
+uniform mediump vec3 led;
+uniform mediump float glow, press, alpha, lite, light, run;
+uniform float px;
 uniform vec2 art2;          // meia medida do desenho do botão, que não estica
 varying vec2 pos, uv;
 const vec2 S = vec2(1600., 900.);
@@ -22,14 +23,18 @@ float shape(vec2 p) {
     return mix(b, a, h) - 70. * h * (1. - h);      // união líquida
 }
 // Só a borda refrata; o miolo é transparente e deixa ver o fundo na nitidez total.
-vec4 glass(float d) {
+vec2 slope(float d) {
+    if (mode == 2) return vec2(shape(pos + vec2(1., 0.)) - d, shape(pos + vec2(0., 1.)) - d);
+    vec2 p = pos - rc.xy, q = abs(p) - rc.zw + min(rc.w, 34.), s = vec2(p.x < 0. ? -1. : 1., p.y < 0. ? -1. : 1.);
+    return s * (min(q.x, q.y) > 0. ? normalize(q) : q.x > q.y ? vec2(1., 0.) : vec2(0., 1.));
+}
+mediump vec4 glass(float d) {
     if (d < -RH) return vec4(0.);
     float e = clamp(1. + d / RH, 0., 1.), bend = (1. - sqrt(1. - e * e)) * (1. - lite);
-    vec2 gr = vec2(shape(pos + vec2(1., 0.)) - d, shape(pos + vec2(0., 1.)) - d);
-    gr = normalize(gr + DP * normalize(pos - rc.xy + .001));
+    vec2 gr = normalize(slope(d) + DP * normalize(pos - rc.xy + .001));
     vec2 o = -gr * bend * RA;
     float k = CA * bend * .35;
-    vec3 g = vec3(texture2D(bg, (pos + o * (1. + k)) / S).r, texture2D(bg, (pos + o) / S).g,
+    mediump vec3 g = vec3(texture2D(bg, (pos + o * (1. + k)) / S).r, texture2D(bg, (pos + o) / S).g,
                   texture2D(bg, (pos + o * (1. - k)) / S).b);
     float w = smoothstep(.0, .10, bend);
     g = mix(vec3(dot(g, vec3(.299, .587, .114))), g, mix(1., VIB, bend));

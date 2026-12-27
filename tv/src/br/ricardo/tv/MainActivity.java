@@ -95,13 +95,12 @@ public final class MainActivity extends Activity {
         int width = want > 0 ? want : Math.max(1280, Math.min(3840, Math.max(size.x, size.y)));
         view = new GlassView(this, width, hz, new Runnable() {
             @Override public void run() {
-                prefs.edit().putInt("res", 1920).apply();
-                hint("4K ficou pesado nesta TV: voltei para 1080p");
+                prefs.edit().putInt("res", view.renderWidth > 1920 ? 1920 : 1280).putInt("level_103", view.renderWidth > 1920 ? 0 : 1).apply();
                 recreate();
             }
         });
         view.screen.theme = theme;
-        view.level = prefs.getInt("level", 0);
+        view.level = prefs.getInt("level_103", 0);
         look();
         view.setSoundEffectsEnabled(false);
         setContentView(view);
@@ -874,7 +873,7 @@ public final class MainActivity extends Activity {
         p.add("Abertura ao ligar", new Runnable() {
             @Override public void run() { prefs.edit().putBoolean("intro", !opening).apply(); if (!opening) playIntro(); }
         }).detail(opening ? "ligada" : "desligada");
-        p.add("Fluidez", new Runnable() { @Override public void run() { view.setLevel(0); } }).detail(view.level == 0 ? "máxima" : "economia");
+        p.add("Fluidez", new Runnable() { @Override public void run() { view.setLevel(0); if (res == 1280) { prefs.edit().putInt("res", 0).apply(); recreate(); } } }).detail(view.level == 0 ? "máxima" : "economia");
         p.add("Resolução", new Runnable() {
             @Override public void run() { prefs.edit().putInt("res", res == 0 ? 3840 : res == 3840 ? 1920 : 0).apply(); recreate(); }
         }).detail(res == 0 ? "automática" : res * 9 / 16 + "p");
