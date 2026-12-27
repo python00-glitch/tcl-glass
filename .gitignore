@@ -1,0 +1,8 @@
+chave.keystore
+*.keystore
+*.idsig
+out/
+tv/*.apk
+controle/*.apk
+controle/assets/
+ficha.txt

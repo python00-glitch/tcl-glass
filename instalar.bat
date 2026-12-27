@@ -1,0 +1,63 @@
+@echo off
+chcp 65001 >nul
+cd /d "%~dp0"
+title TCL Glass 1.0.0
+echo === Instalador do TCL Glass 1.0.0 ===
+echo.
+set "ADB="
+if exist "%~dp0platform-tools\adb.exe" set "ADB=%~dp0platform-tools\adb.exe"
+if exist "%~dp0adb.exe" set "ADB=%~dp0adb.exe"
+if defined ADB goto temadb
+for /f "delims=" %%a in ('where adb 2^>nul') do if not defined ADB set "ADB=%%a"
+if defined ADB goto temadb
+echo Procurando o programa que fala com a TV (adb). Pode levar um minuto...
+for /f "delims=" %%a in ('where /r "%USERPROFILE%" adb.exe 2^>nul') do if not defined ADB set "ADB=%%a"
+if defined ADB goto temadb
+echo Nao encontrei. Tecle Enter para baixar do site oficial do Google, ou feche a janela.
+pause >nul
+curl -L -o "%~dp0platform-tools.zip" https://dl.google.com/android/repository/platform-tools-latest-windows.zip
+if errorlevel 1 goto falha
+tar -xf "%~dp0platform-tools.zip"
+set "ADB=%~dp0platform-tools\adb.exe"
+if not exist "%ADB%" goto falha
+
+:temadb
+echo Usando: %ADB%
+echo.
+set "IP="
+set "CHAVE="
+set "CIDADE="
+set /p "IP=IP da TV: "
+echo.
+echo Cole a chave e a cidade. Se ja fez isso nesta TV, tecle Enter para manter.
+set /p "CHAVE=Chave de API do TMDB (a curta): "
+set /p "CIDADE=Cidade para o clima: "
+"%ADB%" connect %IP%:5555
+echo.
+echo Se aparecer um aviso na TV, escolha PERMITIR. Depois tecle Enter aqui.
+pause >nul
+"%ADB%" connect %IP%:5555
+"%ADB%" -s %IP%:5555 install -r "%~dp0TclGlass.apk"
+if errorlevel 1 goto falha
+rem A TCL bloqueia apps em segundo plano; isto libera so este
+"%ADB%" -s %IP%:5555 shell "appops set br.ricardo.tv AUTO_START allow || appops set br.ricardo.tv APP_AUTO_START allow" >nul 2>&1
+set "EXTRA="
+if defined CHAVE set "EXTRA=--es tmdb '%CHAVE%'"
+if defined CIDADE set "EXTRA=%EXTRA% --es city '%CIDADE%'"
+"%ADB%" -s %IP%:5555 shell "am start -n br.ricardo.tv/.MainActivity %EXTRA%" >nul
+echo.
+echo Versao que esta na TV agora (tem que ser 1.0.0):
+"%ADB%" -s %IP%:5555 shell "dumpsys package br.ricardo.tv | grep versionName"
+echo.
+echo Gravando a ficha da TV em ficha.txt, para usar se algo falhar...
+"%ADB%" -s %IP%:5555 shell "getprop ro.product.model; getprop ro.board.platform; getprop ro.build.display.id; wm size; wm density; echo MODOS; dumpsys display | grep -iE 'supportedModes|mActiveMode|fps=' | head -20; echo PLACA; dumpsys SurfaceFlinger | grep -i GLES | head -3; echo SOM; dumpsys media.audio_flinger | grep -iE 'effect|session' | head -40; echo AJUSTES; for n in system secure global; do echo $n; settings list $n | grep -iE 'picture|backlight|sharp|contrast|satur|color|hdr|memc|motion|sound|audio|dolby|refresh|vrr'; done; echo TELAS; cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME; echo APPS; pm list packages -s; echo INSTALADOS; pm list packages -3; echo DESLIGADOS; pm list packages -d; echo ALEXA; for n in system secure global; do settings list $n | grep -iE 'standby|wol|wake|quick|fast_?(boot|start)|sleep'; done; getprop | grep -iE 'wol|wowl|standby|quick|fastboot|str_|suspend'; for p in com.tcl.smartalexa com.tcl.assistant; do echo [$p]; appops get $p | grep -iE 'start|background'; am get-standby-bucket $p; pidof $p; done; dumpsys deviceidle whitelist | grep -iE 'tcl|ricardo'" > "%~dp0ficha.txt" 2>&1
+echo Pronto.
+echo.
+pause
+exit /b 0
+
+:falha
+echo.
+echo NAO INSTALOU. Copie a mensagem acima e abra uma issue no GitHub.
+pause
+exit /b 1

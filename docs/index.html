@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TCL Glass</title>
+<meta name="claude:search" content="Página do TCL Glass, uma tela inicial de vidro para TVs TCL com Android TV e um controle para celular. A pessoa comanda uma TV de demonstração com um celular de demonstração, vê vídeos da abertura, do descanso e dos apps abertos, e baixa os arquivos. Também chamada de launcher para TCL, variante do Free My TV.">
+<meta name="description" content="Tela inicial leve, em vidro líquido, para TVs TCL com Android TV, e um controle pelo celular que liga a TV. Código aberto, variante do Free My TV.">
+<meta property="og:image" content="img/social.png">
+<style>
+@font-face{font-family:Funnel;src:url(Funnel.ttf);font-weight:300 800;font-display:swap}
+:root{--paper:#000;--ink:#fff;--dot:#ffb21a;--deep:#e0325f;--glass:rgba(255,255,255,.055);--line:rgba(255,255,255,.34);--soft:rgba(255,255,255,.84)}
+:root[data-mode=white]{--paper:#f4f4f6;--ink:#111114;--dot:#ff5a36;--deep:#3d6bff;--glass:rgba(255,255,255,.55);--line:rgba(17,17,20,.34);--soft:rgba(17,17,20,.84)}
+:root[data-mode=grey]{--paper:#1b1c20;--ink:#f3f3f5;--dot:#8fd0ff;--deep:#8a6bff}
+:root[data-mode=kids]{--paper:#ffd02e;--ink:#1c1d3a;--dot:#ff4d5e;--deep:#2a80ff;--glass:rgba(255,255,255,.3);--line:rgba(28,29,58,.4);--soft:rgba(28,29,58,.92)}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 Funnel,system-ui,sans-serif;overflow-x:clip;transition:background .6s,color .6s}
+#sea{position:fixed;inset:0;width:100%;height:100%;z-index:-1;opacity:.7;transition:opacity .8s}#sea.q{opacity:.26}
+.w{width:min(1240px,100% - 40px);margin-inline:auto}
+h1,h2{font-weight:560;letter-spacing:-.035em;line-height:.98;margin:0;text-wrap:balance}
+h1{font-size:clamp(64px,13vw,190px)}h2{font-size:clamp(44px,7.2vw,104px)}h3{font-size:22px;font-weight:560;margin:0 0 6px;letter-spacing:-.01em}
+.p::after{content:"";display:inline-block;width:.165em;height:.165em;border-radius:50%;background:var(--dot);margin-left:.05em;transition:background .6s}
+p{margin:0;max-width:60ch;color:var(--soft)}a{color:inherit}
+.b{display:inline-flex;align-items:center;min-height:54px;padding:0 28px;border-radius:99px;border:1.5px solid var(--line);background:var(--glass);backdrop-filter:blur(3px) saturate(1.7);-webkit-backdrop-filter:blur(3px) saturate(1.7);color:var(--ink);font:560 17px Funnel,system-ui;text-decoration:none;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -14px 22px -16px var(--dot);transition:box-shadow .25s,transform .25s}
+.b:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.6),inset 0 -26px 30px -14px var(--dot),0 0 34px -8px var(--dot)}.b:active{transform:scale(.97)}
+.b.f{background:var(--ink);color:var(--paper)}:focus-visible{outline:3px solid var(--dot);outline-offset:3px}
+section{padding-block:clamp(72px,11vw,160px)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style></head><body><canvas id="sea" aria-hidden="true"></canvas>
+
+<style>
+nav{display:flex;flex-wrap:wrap;gap:6px 26px;align-items:center;padding-block:22px;font-weight:500}nav a{text-decoration:none;padding:10px 0}nav a:hover{text-decoration:underline;text-underline-offset:5px}nav b{font-weight:560;font-size:20px;margin-right:auto}
+.hero{padding-top:clamp(20px,4vw,56px)}.lead{display:flex;flex-wrap:wrap;gap:26px 48px;align-items:end;justify-content:space-between;margin-top:26px}.lead p{font-size:clamp(18px,1.7vw,22px);line-height:1.4;max-width:36ch;color:var(--ink)}.go{display:flex;flex-wrap:wrap;gap:12px}
+.stage{position:relative;margin-top:clamp(36px,5vw,64px);padding-right:clamp(0px,14vw,190px)}
+.tv{position:relative;aspect-ratio:16/9;border-radius:clamp(10px,1.4vw,20px);padding:clamp(4px,.55vw,8px);background:linear-gradient(140deg,rgba(255,255,255,.75),rgba(255,255,255,.12) 40%,rgba(255,255,255,.5));box-shadow:0 40px 90px -30px rgba(0,0,0,.6)}
+.tv iframe,.ph iframe{display:block;width:100%;height:100%;border:0;background:#000;border-radius:clamp(7px,1vw,14px)}
+.ph{position:absolute;right:0;bottom:-7%;height:104%;aspect-ratio:9/19.2;padding:7px;border-radius:44px;background:linear-gradient(140deg,rgba(255,255,255,.8),rgba(255,255,255,.14) 45%,rgba(255,255,255,.55));box-shadow:0 40px 80px -20px rgba(0,0,0,.7)}.ph iframe{border-radius:37px}
+.note{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:center;margin-top:clamp(56px,6vw,84px)}.modes{display:flex;flex-wrap:wrap;gap:8px}.modes button{min-height:44px;padding:0 18px 0 12px;font-size:15px;gap:10px}.modes i{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--line)}.modes [aria-pressed=true]{border-color:var(--ink)}
+@media(max-width:820px){.stage{padding-right:0}.ph{position:relative;height:auto;width:min(300px,82%);margin:-18px auto 0;bottom:0}}
+</style>
+<header class="w"><nav aria-label="Página"><b>TCL Glass</b><a href="#recursos">O que faz</a><a href="#baixar">Baixar</a><a href="#origem">Free My TV</a><a href="https://github.com/python00-glitch/tcl-glass">Código</a></nav></header>
+<main>
+<section class="hero w"><h1 class="p">TCL Glass</h1>
+<div class="lead"><p>Uma tela inicial de vidro para a sua TV TCL, leve e sem propaganda. E um controle no celular que liga a TV.</p><div class="go"><a class="b f" href="#baixar">Baixar</a><a class="b" href="#recursos">Ver funcionando</a></div></div>
+<div class="stage" id="demo"><div class="tv"><iframe id="tv" src="tv.html#demo" title="Demonstração da tela da TV"></iframe></div><div class="ph"><iframe id="ph" src="controle.html" title="Demonstração do controle no celular"></iframe></div></div>
+<div class="note"><p>Use o celular para comandar a TV. Filmes, apps e números da demonstração são exemplos.</p><div class="modes" id="modes"></div></div></section>
+
+<style>
+.show{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:28px 32px;align-items:end;margin-bottom:clamp(80px,11vw,160px)}.show video{display:block;width:100%;border-radius:clamp(12px,1.8vw,26px);box-shadow:0 0 0 1.5px var(--line),0 40px 80px -36px rgba(0,0,0,.6);background:#000}
+.show .v{grid-column:1/9}.show .t{grid-column:9/13}.show.r .v{grid-column:5/13;grid-row:1}.show.r .t{grid-column:1/5;grid-row:1}.show.full .v{grid-column:1/-1}.show.full .t{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:16px 48px;align-items:end;justify-content:space-between}.show.full h2{flex:1 1 460px}.show.full p{flex:0 1 42ch}
+.show h2{margin-bottom:18px}.t h2{font-size:clamp(40px,5vw,72px)}.show.tall .v{grid-column:2/6}.show.tall .t{grid-column:7/13;align-self:center}.show.tall video{border-radius:40px}
+@media(max-width:820px){.show>*{grid-column:1/-1!important;grid-row:auto!important}.show.tall .v{width:min(320px,86%);margin-inline:auto}}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:34px 48px;margin:0}dt{font-weight:560;font-size:22px;letter-spacing:-.01em}dd{margin:6px 0 0;color:var(--soft)}
+</style>
+<section class="w" id="recursos">
+<div class="show full"><div class="t"><h2 class="p">Mergulhe no vidro</h2><p>Ao ligar, arcos de luz se acendem, a lente nasce com o nome e a câmera entra por ela até os seus apps. São 2,7 segundos, uma vez por ligada, com música própria: um grave que floresce no mergulho.</p></div><div class="v"><video data-src="video/abertura.mp4" muted loop playsinline preload="none" poster="img/abertura.jpg" id="ab"></video><button class="b" id="som" style="margin-top:18px">Ouvir a abertura</button></div></div>
+<div class="show tall"><div class="v"><video data-src="video/controle.mp4" muted loop playsinline preload="none" poster="img/controle.jpg"></video></div><div class="t"><h2 class="p">O celular liga a TV</h2><p>Ligar, volume, navegação, OK e um teclado de vidro com acentos. A gota corre até a direção que você toca, e o comando chega na hora. Os botões de volume do celular também funcionam.</p></div></div>
+<div class="show"><div class="v"><video data-src="video/abertos.mp4" muted loop playsinline preload="none" poster="img/abertos.jpg"></video></div><div class="t"><h2 class="p">Feche o que pesa</h2><p>Veja os apps abertos e a memória de cada um. OK força a parada. O que cuida de imagem, som e Alexa fica protegido.</p></div></div>
+<div class="show r"><div class="v"><video data-src="video/descanso.mp4" muted loop playsinline preload="none" poster="img/descanso.jpg"></video></div><div class="t"><h2 class="p">Vira mar</h2><p>Depois de 3 minutos sem uso, tudo sai da tela e ficam só pontos em ondas, nas cores do modo escolhido, a 15 quadros por segundo.</p></div></div>
+<dl><div><dt>Quatro modos</dt><dd>OLED Black, White, Grey e Kids, com programação infantil no carrossel.</dd></div><div><dt>Som para tudo</dt><dd>Vozes claras, cinema, noite, música e jogos, aplicados ao som geral da TV.</dd></div><div><dt>Claude no controle</dt><dd>Fale no microfone e a pergunta abre no Claude, com a sua própria conta.</dd></div><div><dt>Alexa mais firme</dt><dd>Um reparo para o firmware não adormecer os apps dela, e um comando local sem skill.</dd></div><div><dt>Desligar de verdade</dt><dd>Apague só a tela, reinicie ou corte tudo pelo menu.</dd></div><div><dt>Volta em um toque</dt><dd>Nada é apagado. “Voltar ao Google TV” desfaz a troca inteira.</dd></div></dl>
+</section>
+
+<style>
+.inst{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px 72px;align-items:start}.inst .go{margin-top:28px;flex-direction:column;align-items:stretch;max-width:380px}.inst .b{justify-content:space-between}.inst .b span{font-weight:400;font-size:15px;opacity:.75}
+ol{list-style:none;counter-reset:n;margin:0;padding:0}ol li{counter-increment:n;display:grid;grid-template-columns:64px minmax(0,1fr);padding-block:26px;border-top:1.5px solid var(--line)}ol li::before{content:counter(n);font-size:44px;font-weight:560;line-height:1;letter-spacing:-.04em}ol p+p{margin-top:8px}kbd{font:inherit;color:var(--ink);font-weight:500}
+@media(max-width:820px){.inst{grid-template-columns:minmax(0,1fr)}ol li{grid-template-columns:48px minmax(0,1fr)}}
+.warn{margin-top:26px;font-size:15px}
+</style>
+<section class="w" id="baixar"><div class="inst"><div><h2 class="p">Baixar</h2><p style="margin-top:20px">Você precisa de um computador com Windows só na primeira vez. A TV, o computador e o celular ficam no mesmo Wi-Fi.</p>
+<div class="go"><a class="b f" href="apk/TclGlass.zip">Pacote para o PC <span>.zip</span></a><a class="b" href="apk/TclGlassControle.apk">Controle para Android <span>.apk</span></a><a class="b" href="apk/TclGlass.apk">Só o app da TV <span>.apk</span></a></div>
+<p class="warn">Versão 1.0, feita para a TCL Smart TV Pro com chip Realtek e Android 11. Em outros modelos, instale e teste antes de fazer a troca da tela inicial.</p></div>
+<ol><li><div><h3>Libere a TV</h3><p>Em Configurações, Sistema, Sobre, aperte OK sete vezes em <kbd>Versão do Android TV OS</kbd>. Volte e ligue <kbd>Depuração USB</kbd> em Opções do desenvolvedor.</p></div></li>
+<li><div><h3>Instale pelo PC</h3><p>Extraia o pacote, abra <kbd>instalar.bat</kbd> e digite o IP da TV, que aparece em Rede e internet. Na TV, escolha <kbd>Permitir</kbd>.</p><p>A chave gratuita do TMDB é opcional: ela traz os filmes e séries.</p></div></li>
+<li><div><h3>Conecte o celular</h3><p>Instale o controle, toque na sua TV e escolha <kbd>Permitir</kbd> nela. Para ligar a TV pelo celular, deixe <kbd>Espera em rede</kbd> e <kbd>Início rápido</kbd> ligados.</p></div></li>
+<li><div><h3>Troque a tela inicial, se quiser</h3><p>Em Ajustes, <kbd>Usar como tela inicial</kbd>. Para desfazer, <kbd>Voltar ao Google TV</kbd>. Se algo travar, o <kbd>voltar.bat</kbd> do pacote traz tudo de volta pelo PC.</p></div></li></ol></div></section>
+
+<style>.or{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 72px;margin-top:44px}.or p+p{margin-top:12px}@media(max-width:820px){.or{grid-template-columns:minmax(0,1fr)}}footer{padding-block:36px 60px;border-top:1.5px solid var(--line);font-size:15px}footer p{max-width:86ch}</style>
+<section class="w" id="origem"><h2 class="p">Variante do Free My TV</h2><div class="or"><div><h3>O que vem dele</h3><p>O <a href="https://github.com/simbasjungles/free-my-tv">Free My TV</a>, de simbasjungles, é o modelo deste projeto. Vêm dele a conversa com a depuração da TV e a ordem segura para trocar a tela inicial, com a volta garantida, testada por lá neste mesmo modelo de TCL.</p><p>Licença MIT, com o aviso original no código e nos apps. Se a sua TV não for uma TCL como esta, comece por ele: funciona em muito mais marcas.</p></div>
+<div><h3>O que é novo aqui</h3><p>A tela inteira, desenhada em OpenGL com vidro que refrata, a abertura, o mar de pontos, os modos, o motor de som, os apps abertos, o reparo da Alexa e o controle do celular.</p><p>O comando local da Alexa segue o protocolo do <a href="https://github.com/n8henrie/fauxmo">Fauxmo</a>. A letra é a Funnel Display.</p></div></div></section>
+</main>
+<footer><div class="w"><p>Projeto pessoal, de código aberto, sem ligação com a TCL. TCL, Google TV, Alexa e os nomes dos apps pertencem aos seus donos. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB. <a href="https://github.com/python00-glitch/tcl-glass">Ver o código no GitHub</a></p></div></footer>
+
+<script src="mar.js"></script>
+<script>{
+const $=s=>document.querySelector(s),tv=$('#tv'),ph=$('#ph'),M={black:['OLED Black','#000'],white:['OLED White','#f4f4f6'],grey:['OLED Grey','#1b1c20'],kids:['OLED Kids','#ffd02e']};
+$('#modes').innerHTML=Object.entries(M).map(([k,[n,c]])=>`<button class="b" data-m="${k}"><i style="background:${c}"></i>${n}</button>`).join('');
+let now='';
+function mode(k){if(!M[k]||k==now)return;now=k;document.documentElement.dataset.mode=k;document.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m==k));window.mar&&mar(k)}
+const all=k=>{mode(k);tv.contentWindow.postMessage({tcl:'mode '+k},'*');ph.contentWindow.postMessage({phone:'mode',v:k},'*')};
+$('#modes').onclick=e=>{const b=e.target.closest('[data-m]');if(b)all(b.dataset.m)};
+addEventListener('message',e=>{const d=e.data||{};if(e.source==ph.contentWindow&&typeof d.tcl=='string'){tv.contentWindow.postMessage({tcl:d.tcl},'*');if(d.tcl.startsWith('mode '))mode(d.tcl.slice(5))}if(e.source==tv.contentWindow&&d.tv){mode(d.tv);ph.contentWindow.postMessage({phone:'mode',v:d.tv},'*')}});
+mode('black');
+new IntersectionObserver(([e])=>$('#sea').classList.toggle('q',!e.isIntersecting),{threshold:.12}).observe($('.hero'));
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches,see=new IntersectionObserver(l=>l.forEach(({target:v,isIntersecting:i})=>{if(i&&!v.src)v.src=v.dataset.src;i&&!still?v.play().catch(()=>{}):v.pause()}),{threshold:.25});
+$('#som').onclick=e=>{const v=$('#ab');if(!v.src)v.src=v.dataset.src;v.muted=!v.muted;v.currentTime=0;v.play().catch(()=>{});e.target.textContent=v.muted?'Ouvir a abertura':'Tirar o som'};
+document.querySelectorAll('video').forEach(v=>{if(still)v.controls=true;see.observe(v)});
+}</script></body></html>

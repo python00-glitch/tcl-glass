@@ -1,0 +1,584 @@
+package br.ricardo.tv;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.opengl.GLES20;
+import android.opengl.GLSurfaceView;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+
+/**
+ * Anima na velocidade do painel enquanto algo se move. Em repouso, desenha só 30 vezes por segundo para o ponto e a onda
+ * (Life) e, sem uso por alguns minutos, deixa só o mar de pontos, a 15 quadros. Se a TV não acompanhar, reduz a refração sozinha.
+ */
+final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
+    static final int TOP = 0, HUD = 1, CODE = 2;                           // faixas de texto
+    private static final float[][] AT = {{0, 0, 1600, 100}, {0, 798, 1600, 44}, {90, 486, 270, 270}};
+    private static final int SOFT = 160;                         // cópia minúscula: o fosco do painel
+    private static final int SMALL = 960;                        // cópia pequena do fundo, só para a borda do vidro
+
+    final Screen screen;
+    final int renderWidth;
+    volatile float fps;
+    volatile int level;           // 0 completo, 1 refração a cada 3 quadros, 2 vidro sem refração
+    private final float period;   // segundos entre quadros do painel
+    private final Runnable tooSlow;
+
+    // usados apenas na thread do desenho
+    private Scene scene;
+    private final Bitmap[] strips = new Bitmap[3];
+    private final int[] stripTex = new int[3];
+    private Bitmap[] cards = new Bitmap[0];
+    private int[] cardTex = new int[0], artTex = new int[0];
+    private Screen.Word word;
+    private int wordTex, oldTex;
+    private Bitmap[] rows = new Bitmap[0];
+    private int[] rowTex = new int[0];
+    private int softTex, softFbo, blankTex;
+    private Motion motion;
+    private Theme theme = Theme.BLACK, before = Theme.BLACK;
+    private float fromX = 800, fromY = 450;
+    private Gl start, img, glass, card, bg, letters, dot, sheet, blur;
+    private int smallTex, fbo, width, tick, shown, slowCount;
+    private long last;
+    private float slowSum, spanSum;
+    private boolean ready, lite;
+    private final Life life = new Life();
+    private volatile boolean alive = true;
+    private float intro = -1;                // segundos da abertura; -1 = não está tocando
+    private boolean seen;                    // a tela inicial já foi fotografada para o mergulho
+    private int logoTex, homeTex, homeFbo, out;
+    private Bitmap logo;
+    volatile boolean asleep;                 // só o mar de pontos na tela
+    private int rest;                        // quadros desde que tudo parou
+    private final Runnable next = new Runnable() { @Override public void run() { requestRender(); } };
+    private FloatBuffer quad;
+
+    GlassView(Context ctx, int renderWidth, float hz, Runnable tooSlow) {
+        super(ctx);
+        this.renderWidth = renderWidth;
+        this.tooSlow = tooSlow;
+        period = 1f / Math.max(24, hz);
+        screen = new Screen(ctx, renderWidth);
+        setEGLContextClientVersion(2);
+        getHolder().setFixedSize(renderWidth, renderWidth * 9 / 16);
+        setRenderer(this);
+        setPreserveEGLContextOnPause(true);      // voltar de um app é instantâneo
+        setRenderMode(RENDERMODE_WHEN_DIRTY);
+    }
+
+    private interface Change { void on(Motion m); }
+
+    private void onGl(final Runnable r) {
+        queueEvent(new Runnable() {
+            @Override public void run() {
+                r.run();
+                if (getRenderMode() != RENDERMODE_CONTINUOUSLY) last = 0;
+                setRenderMode(RENDERMODE_CONTINUOUSLY);
+            }
+        });
+        requestRender();
+    }
+    private void move(final Change c) { onGl(new Runnable() { @Override public void run() { if (motion != null) c.on(motion); } }); }
+
+    @Override public void onResume() { super.onResume(); move(new Change() { @Override public void on(Motion m) { m.drain(); } }); }
+
+    /** Troca o modo: a cor nova se abre a partir do botão em foco. */
+    void look(final Theme t, final boolean liteGlass) {
+        onGl(new Runnable() {
+            @Override public void run() {
+                lite = liteGlass;
+                if (t == theme) return;
+                before = theme;
+                theme = t;
+                if (motion != null) { fromX = motion.atX; fromY = motion.atY; motion.reveal = 0; }
+                else before = t;
+            }
+        });
+    }
+
+    /** Toca a abertura por cima de tudo. */
+    void intro() {
+        final Bitmap b = screen.logo();
+        onGl(new Runnable() { @Override public void run() { logo = b; intro = 0; seen = false; logoTex = homeTex = 0; } });
+    }
+
+    /** Uma tecla durante o descanso só acorda a tela. */
+    boolean wake() {
+        if (!asleep) return false;
+        asleep = false;
+        onGl(new Runnable() { @Override public void run() { life.touch(); } });
+        return true;
+    }
+
+    /** Liga ou desliga as animações de repouso. */
+    void alive(boolean on) { alive = on; onGl(new Runnable() { @Override public void run() { } }); }
+
+    void setLevel(final int l) { level = l; onGl(new Runnable() { @Override public void run() { slowCount = 0; slowSum = 0; } }); }
+
+    void show(final Scene s, final int focus, final int card) {
+        onGl(new Runnable() {
+            @Override public void run() {
+                Motion old = motion;
+                scene = s;
+                motion = new Motion(s.apps, s.art.length, focus);
+                motion.pos.jump(card);
+                if (old != null) motion.keep(old);      // a tela já estava aberta: sem repetir a entrada
+                if (ready) uploadScene();
+            }
+        });
+    }
+
+    void strip(final int which, final Bitmap b) {
+        onGl(new Runnable() {
+            @Override public void run() { strips[which] = b; if (ready && b != null) Gl.upload(stripTex[which], b); }
+        });
+    }
+
+    void word(final Screen.Word w, final int color) {
+        onGl(new Runnable() {
+            @Override public void run() {
+                word = w;
+                int t = oldTex; oldTex = wordTex; wordTex = t;
+                if (ready) Gl.upload(wordTex, w.bitmap);
+                float[] c = Theme.rgb(color);
+                if (motion != null) motion.word(w.x, w.y, w.r, c[0], c[1], c[2]);
+            }
+        });
+    }
+
+    void tint(final int color) {
+        move(new Change() {
+            @Override public void on(Motion m) { float[] c = Theme.rgb(color); for (int i = 0; i < 3; i++) m.color[i].to = c[i]; }
+        });
+    }
+
+    /** Troca a lista de cartões; cada imagem chega depois, por card(). */
+    void cards(final Bitmap[] first) {
+        onGl(new Runnable() { @Override public void run() { cards = first; if (ready) uploadCards(); } });
+    }
+
+    void card(final int i, final Bitmap b, final Bitmap[] owner) {
+        onGl(new Runnable() {
+            @Override public void run() {
+                if (cards != owner) return;        // a lista já mudou
+                cards[i] = b;
+                if (ready) Gl.upload(cardTex[i], b);
+            }
+        });
+    }
+
+    void focus(final int i) { move(new Change() { @Override public void on(Motion m) { m.focus(i); } }); }
+    void slide(final int i) { move(new Change() { @Override public void on(Motion m) { m.slide(i); } }); }
+    void press() { move(new Change() { @Override public void on(Motion m) { m.click(); } }); }
+    /** Abre (ou atualiza) o painel; as linhas chegam por row(). jump = lista nova, sem rolar desde a anterior. */
+    void sheet(final int count, final int sel, final boolean jump) {
+        onGl(new Runnable() {
+            @Override public void run() {
+                if (jump) {
+                    for (int t : rowTex) Gl.delete(t);
+                    rows = new Bitmap[count];
+                    rowTex = new int[count];
+                }
+                if (motion != null) motion.sheet(Math.min(count, Panel.LINES), sel, Panel.scroll(sel, count),
+                        Panel.X + 36, Panel.Y + Panel.PAD, Panel.ROW, jump);
+            }
+        });
+    }
+    void row(final int i, final Bitmap b) {
+        onGl(new Runnable() {
+            @Override public void run() {
+                if (i >= rows.length) return;
+                rows[i] = b;
+                if (!ready) return;
+                if (rowTex[i] == 0) rowTex[i] = Gl.texture();
+                Gl.upload(rowTex[i], b);
+            }
+        });
+    }
+    void closeSheet() { move(new Change() { @Override public void on(Motion m) { m.closeSheet(); } }); }
+    void pulse(final float level) { move(new Change() { @Override public void on(Motion m) { m.pulse(level); } }); }
+
+    void calm() { move(new Change() { @Override public void on(Motion m) { m.drain(); } }); }
+    void flood() { move(new Change() { @Override public void on(Motion m) { m.flood(); } }); }
+
+    private void uploadScene() {
+        for (int t : artTex) Gl.delete(t);
+        artTex = new int[scene.art.length];
+        for (int i = 0; i < artTex.length; i++) { artTex[i] = Gl.texture(); Gl.upload(artTex[i], scene.art[i]); }
+    }
+
+    private void uploadCards() {
+        for (int t : cardTex) Gl.delete(t);
+        cardTex = new int[cards.length];
+        for (int i = 0; i < cards.length; i++) { cardTex[i] = Gl.texture(); Gl.upload(cardTex[i], cards[i]); }
+    }
+
+    @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+        Context c = getContext();
+        start = new Gl(c, "quad.vert", "intro.frag");
+        img = new Gl(c, "img.vert", "img.frag");
+        letters = new Gl(c, "img.vert", "word.frag");
+        bg = new Gl(c, "quad.vert", "bg.frag");
+        dot = new Gl(c, "quad.vert", "dot.frag");
+        glass = new Gl(c, "quad.vert", "glass.frag");
+        card = new Gl(c, "quad.vert", "card.frag");
+        sheet = new Gl(c, "quad.vert", "sheet.frag");
+        blur = new Gl(c, "quad.vert", "blur.frag");
+        quad = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        quad.put(new float[]{0, 0, 1, 0, 0, 1, 1, 1}).position(0);
+        GLES20.glEnableVertexAttribArray(0);
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+        smallTex = Gl.texture();
+        fbo = target(smallTex, SMALL);
+        softTex = Gl.texture();
+        softFbo = target(softTex, SOFT);
+        for (int i = 0; i < 3; i++) { stripTex[i] = Gl.texture(); if (strips[i] != null) Gl.upload(stripTex[i], strips[i]); }
+        wordTex = Gl.texture();
+        oldTex = Gl.texture();
+        Bitmap none = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+        Gl.upload(oldTex, none);
+        blankTex = Gl.texture();
+        Gl.upload(blankTex, none);
+        rowTex = new int[rows.length];
+        for (int i = 0; i < rows.length; i++) if (rows[i] != null) { rowTex[i] = Gl.texture(); Gl.upload(rowTex[i], rows[i]); }
+        Gl.upload(wordTex, word == null ? none : word.bitmap);
+        artTex = new int[0];
+        cardTex = new int[0];
+        ready = true;
+        tick = 0;
+        logoTex = homeTex = 0;                   // a abertura refaz as texturas dela
+        seen = false;
+        if (scene != null) uploadScene();
+        uploadCards();
+    }
+
+    @Override public void onSurfaceChanged(GL10 gl, int w, int h) { width = w; GLES20.glViewport(0, 0, w, h); }
+
+    private static int target(int tex, int w) {
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w, w * 9 / 16, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+        int[] f = new int[1];
+        GLES20.glGenFramebuffers(1, f, 0);
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, f[0]);
+        GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, tex, 0);
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+        return f[0];
+    }
+
+    private void box(Gl p, float x, float y, float w, float h) {
+        p.f("box", x, y, w, h);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+    }
+    private void picture(Gl p, float x, float y, float w, float h) { box(p, x + w / 2, y + h / 2, w / 2, h / 2); }
+
+    /** Mede os quadros em movimento e reduz o gasto se a TV não acompanha. */
+    private void govern(float dt) {
+        if (dt > .3f) return;           // pausa isolada (carregou uma imagem)
+        slowSum += dt;
+        if (++slowCount < 100) return;
+        float avg = slowSum / slowCount;
+        slowCount = 0;
+        slowSum = 0;
+        if (avg < period * 1.4f || avg < .019f) return;
+        if (renderWidth > 1920) post(tooSlow);
+        else if (level < 2) level++;
+    }
+
+    private void paper(float flip, float near) { paper(flip, near, 0, 1); }
+    private void paper(float flip, float near, float sea, float cover) {
+        float[] a = Theme.rgb(before.paper), b = Theme.rgb(theme.paper), i = Theme.rgb(theme.ink);
+        float e = 1 - motion.reveal;
+        bg.use();
+        bg.f("flip", flip);
+        bg.f("ca", a[0], a[1], a[2]);
+        bg.f("cb", b[0], b[1], b[2]);
+        bg.f("ink", i[0], i[1], i[2]);
+        bg.f("acc", motion.color[0].v, motion.color[1].v, motion.color[2].v);
+        bg.f("at", motion.atX, motion.atY);
+        bg.f("from", fromX, fromY);
+        bg.f("reveal", motion.reveal >= 1 ? 5000 : (1 - e * e * e) * 1900);
+        bg.f("wave", motion.wave);
+        bg.f("near", near);
+        bg.f("drift", life.drift);
+        bg.f("amp", life.amp);
+        bg.f("sea", sea);
+        bg.f("cover", cover);
+        a = Theme.rgb(theme.deep);
+        b = Theme.rgb(theme.dot);
+        bg.f("deep", a[0], a[1], a[2]);
+        bg.f("foam", b[0], b[1], b[2]);
+        bg.f("kids", theme == Theme.KIDS ? 1 : 0);
+        bg.f("px", (flip < 0 ? SMALL : width) / 1600f);
+        box(bg, 0, 0, 1600, 900);
+    }
+
+    @Override public void onDrawFrame(GL10 gl) {
+        if (scene == null || motion == null) { GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT); return; }
+        long now = System.nanoTime();
+        float dt = last == 0 ? period : (now - last) / 1e9f;
+        if (last != 0) {
+            boolean moving = getRenderMode() == RENDERMODE_CONTINUOUSLY;     // em repouso o ritmo é baixo de propósito
+            if (moving && intro < 0) { govern(dt); spanSum += dt; }
+            if (moving && ++shown >= 30) { fps = shown / spanSum; shown = 0; spanSum = 0; }
+        }
+        last = now;
+        motion.lite = lite || level >= 2;
+        boolean busy = motion.step(Math.min(dt, .05f));
+        life.step(Math.min(dt, .1f), busy || intro >= 0, alive);
+        asleep = life.sea > .3f;
+        rest = busy ? 0 : rest + 1;
+
+        GLES20.glVertexAttribPointer(0, 2, GLES20.GL_FLOAT, false, 0, quad);
+        if (intro >= 0 && opening(Math.min(dt, .05f), busy)) return;
+        if (life.sea < 1) everything(busy);
+        if (life.sea > 0) {
+            GLES20.glEnable(GLES20.GL_BLEND);
+            paper(1, 0, 1, life.sea);
+        }
+        if (busy) return;
+        setRenderMode(RENDERMODE_WHEN_DIRTY);
+        removeCallbacks(next);
+        if (life.moving(alive)) postDelayed(next, life.sea >= 1 ? 60 : level == 0 ? 25 : 45);
+    }
+
+    /** Um quadro da abertura; false quando ela acabou e a tela normal já deve aparecer. */
+    private boolean opening(float dt, boolean busy) {
+        intro += dt;
+        boolean over = intro >= 2.7f;
+        if (!over) {
+            if (logoTex == 0) { logoTex = Gl.texture(); Gl.upload(logoTex, logo); homeTex = Gl.texture(); homeFbo = target(homeTex, width); }
+            if (!seen && intro > 1.5f) {              // uma foto só: o mergulho não redesenha a tela inteira a cada quadro
+                seen = true;
+                out = homeFbo;
+                rest = 0;
+                everything(true);
+                out = 0;
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+            }
+            GLES20.glDisable(GLES20.GL_BLEND);
+            float[] a = Theme.rgb(theme.paper), b = Theme.rgb(theme.ink), c = Theme.rgb(theme.dot);
+            start.use();
+            start.i("home", 0);
+            start.i("logo", 1);
+            start.f("flip", 1);
+            start.f("t", intro);
+            start.f("light", theme.light ? 1 : 0);
+            start.f("paper", a[0], a[1], a[2]);
+            start.f("ink", b[0], b[1], b[2]);
+            start.f("acc", c[0], c[1], c[2]);
+            Gl.bind(1, logoTex);
+            Gl.bind(0, homeTex);
+            box(start, 0, 0, 1600, 900);
+            return true;
+        }
+        intro = -1;
+        Gl.delete(logoTex);
+        Gl.delete(homeTex);
+        GLES20.glDeleteFramebuffers(1, new int[]{homeFbo}, 0);
+        logo = null;
+        return false;
+    }
+
+    /** A tela inteira, na TV ou na foto usada pela abertura. */
+    private void everything(boolean busy) {
+        GLES20.glDisable(GLES20.GL_BLEND);
+        float near = motion.focus < 0 ? .35f : 1, open = Math.max(0, Math.min(1, motion.sheet.v));
+        if (busy ? level == 0 || tick++ % 3 == 0 : rest % 3 == 1) {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo);
+            GLES20.glViewport(0, 0, SMALL, SMALL * 9 / 16);
+            paper(-1, near);
+            if (open > .01f) {
+                GLES20.glEnable(GLES20.GL_BLEND);
+                fan(-1);
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, softFbo);
+                GLES20.glViewport(0, 0, SOFT, SOFT * 9 / 16);
+                GLES20.glDisable(GLES20.GL_BLEND);
+                blur.use();
+                blur.i("art", 0);
+                blur.f("flip", -1);
+                Gl.bind(0, smallTex);
+                box(blur, 0, 0, 1600, 900);
+            }
+        }
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, out);
+        GLES20.glViewport(0, 0, width, width * 9 / 16);
+        paper(1, near);
+        GLES20.glEnable(GLES20.GL_BLEND);
+
+        img.use();
+        img.i("art", 0);
+        img.f("flip", 1);
+        img.f("rot", 1, 0);
+        img.f("alpha", 1);
+        for (int i = 0; i < 2; i++) {
+            if (strips[i] == null) continue;
+            Gl.bind(0, stripTex[i]);
+            picture(img, AT[i][0], AT[i][1], AT[i][2], AT[i][3]);
+        }
+        fan(1);
+        if (open < .99f) dock(1 - open);
+        if (strips[CODE] != null && open > .01f) {
+            img.use();
+            img.f("alpha", open);
+            Gl.bind(0, stripTex[CODE]);
+            picture(img, AT[CODE][0], AT[CODE][1], AT[CODE][2], AT[CODE][3]);
+        }
+        letters.use();
+        letters.i("art", 0);
+        letters.f("flip", 1);
+        letters.f("rot", 1, 0);
+        letters.f("v", motion.word);
+        if (motion.word < 1) { letters.f("leaving", 1); Gl.bind(0, oldTex); picture(letters, Screen.WORD_X, Screen.WORD_Y, Screen.WORD_W, Screen.WORD_H); }
+        letters.f("leaving", 0);
+        Gl.bind(0, wordTex);
+        picture(letters, Screen.WORD_X, Screen.WORD_Y, Screen.WORD_W, Screen.WORD_H);
+
+        if (open > .01f) list(open);
+        dot.use();
+        dot.f("flip", 1);
+        dot.f("px", width / 1600f);
+        float tx = Math.max(-150, Math.min(150, motion.dotX.vel * .035f)), ty = Math.max(-150, Math.min(150, motion.dotY.vel * .035f));
+        dot.f("acc", motion.color[0].v, motion.color[1].v, motion.color[2].v);
+        float r = motion.dotR.v, x = motion.dotX.v + life.dx * r, y = motion.dotY.v + life.dy * r;
+        blob(x, y, x - tx, y - ty, r, life.sx, life.sy);
+        if (motion.fill.v > .004f) blob(motion.fillX, motion.fillY, motion.fillX, motion.fillY, motion.fill.v * 1750, 1, 1);
+    }
+
+    private void glassOn() {
+        glass.use();
+        glass.i("bg", 0);
+        glass.i("art", 1);
+        glass.f("flip", 1);
+        glass.f("lite", motion.lite ? 1 : 0);
+        glass.f("light", theme.light ? 1 : 0);
+        glass.f("px", width / 1600f);
+        glass.f("run", motion.run);
+        Gl.bind(0, smallTex);
+    }
+
+    private void dock(float alpha) {
+        if (motion.n == 0) return;
+        glassOn();
+        if (motion.focus >= 0) drop(alpha);
+        glass.f("alpha", alpha);
+        for (int i = 0; i < motion.n; i++) if (i != motion.focus) tile(i);
+        if (motion.focus >= 0) tile(motion.focus);
+    }
+
+    private void list(float open) {
+        float x = Panel.X + 90 * (1 - open), h = motion.lines.v * Panel.ROW + Panel.PAD * 2, top = Panel.Y + Panel.PAD;
+        float[] c = Theme.rgb(theme.paper);
+        sheet.use();
+        sheet.i("bg", 0);
+        sheet.i("soft", 1);
+        sheet.f("flip", 1);
+        sheet.f("rc", x + Panel.W / 2, Panel.Y + h / 2, Panel.W / 2, h / 2);
+        sheet.f("paper", c[0], c[1], c[2]);
+        sheet.f("alpha", open);
+        sheet.f("light", theme.light ? 1 : 0);
+        sheet.f("lite", motion.lite ? 1 : 0);
+        sheet.f("px", width / 1600f);
+        Gl.bind(1, softTex);
+        Gl.bind(0, smallTex);
+        box(sheet, x - 90, Panel.Y - 70, Panel.W + 180, h + 190);
+        if (rows.length == 0) return;
+
+        float y = top + (motion.sel.v - motion.scroll.v + .5f) * Panel.ROW;
+        glassOn();
+        glass.f("lite", 1);                 // sem refração na linha escolhida: a leitura vem primeiro
+        glass.i("mode", 1);
+        glass.f("alpha", open);
+        glass.f("rc", x + Panel.W / 2, y, Panel.W / 2 - 14, Panel.ROW / 2 - 3);
+        glass.f("art2", 1, 1);
+        glass.f("glow", .62f);
+        glass.f("press", motion.press);
+        glass.f("led", motion.color[0].v, motion.color[1].v, motion.color[2].v);
+        Gl.bind(1, blankTex);
+        box(glass, x + 14 - 40, y - Panel.ROW / 2 - 40, Panel.W + 52, Panel.ROW + 80);
+
+        img.use();
+        img.i("art", 0);
+        img.f("flip", 1);
+        img.f("rot", 1, 0);
+        for (int i = Math.max(0, (int) motion.scroll.v - 1); i < Math.min(rows.length, motion.scroll.v + Panel.LINES + 1); i++) {
+            float at = i - motion.scroll.v;
+            if (rowTex[i] == 0) continue;
+            // as linhas entram uma depois da outra e somem suavemente nas pontas
+            float in = Math.max(0, Math.min(1, open * 2.2f - .12f * at)), edge = Math.min(1, Math.min(at + 1, motion.lines.v - at));
+            if (in * edge <= 0) continue;
+            img.f("alpha", in * edge);
+            Gl.bind(0, rowTex[i]);
+            picture(img, x + 26 * (1 - in), top + at * Panel.ROW, Panel.W, Panel.ROW);
+        }
+    }
+
+    private void blob(float x, float y, float x2, float y2, float r, float sx, float sy) {
+        dot.f("sq", sx, sy);
+        dot.f("seg", x, y, x2, y2);
+        dot.f("r", r);
+        r *= Math.max(1, Math.max(sx, sy));
+        float x0 = Math.max(0, Math.min(x, x2) - r - 2), y0 = Math.max(0, Math.min(y, y2) - r - 2);
+        float x1 = Math.min(1600, Math.max(x, x2) + r + 2), y1 = Math.min(900, Math.max(y, y2) + r + 2);
+        if (x1 > x0 && y1 > y0) box(dot, x0, y0, x1 - x0, y1 - y0);
+    }
+
+    private void fan(float flip) {
+        if (cardTex.length == 0) return;
+        card.use();
+        card.i("art", 0);
+        card.f("flip", flip);
+        card.f("px", (flip < 0 ? SMALL : width) / 1600f);
+        card.f("shade", theme.shade);
+        int mid = Math.round(motion.pos.v);
+        for (int i = Math.min(cardTex.length - 1, mid + 8); i > mid; i--) one(i);
+        for (int i = Math.max(0, mid - 2); i <= mid; i++) one(i);
+    }
+
+    private void one(int i) {
+        float pos = motion.pos.v, d = Math.abs(i - pos), near = Math.max(0, 1 - d);
+        float[] c = Strip.at(i, pos);
+        if (c[1] < 3 || c[0] - c[1] / 2 > 1650) return;
+        float hw = c[1] / 2, hh = (Strip.H - 14 * Math.min(d, 4)) / 2, z = .5f * near * motion.on.v;
+        card.f("rc", c[0], Strip.MID - 4 * z, hw + 5 * z, hh + 5 * z);
+        card.f("on", near * motion.on.v);
+        card.f("dim", Math.max(.5f, 1 - .14f * d) * (.72f + .28f * motion.on.v));
+        card.f("alpha", Math.min(1, c[1] / 24) * (1 - .35f * Math.max(0, Math.min(1, motion.sheet.v))));
+        Gl.bind(0, cardTex[i]);
+        box(card, c[0] - hw - 50, Strip.MID - hh - 50, hw * 2 + 100, hh * 2 + 112);
+    }
+
+    private void color(int i) { float[] c = Theme.rgb(scene.led[i]); glass.f("led", c[0], c[1], c[2]); }
+
+    private void drop(float most) {
+        Motion.Spring[] f = motion.lead, t = motion.tail;
+        float alpha = Math.min(1, (Math.abs(f[0].v - t[0].v) + Math.abs(f[1].v - t[1].v)) / 40);
+        if (alpha < .02f) return;
+        glass.i("mode", 2);
+        glass.f("alpha", alpha * .9f * most);
+        glass.f("rc", f[0].v, f[1].v, f[2].v, f[3].v);
+        glass.f("rc2", t[0].v, t[1].v, t[2].v * .7f, t[3].v * .7f);
+        color(motion.focus);
+        float x0 = Math.min(f[0].v - f[2].v, t[0].v - t[2].v) - 30, y0 = Math.min(f[1].v - f[3].v, t[1].v - t[3].v) - 30;
+        float x1 = Math.max(f[0].v + f[2].v, t[0].v + t[2].v) + 30, y1 = Math.max(f[1].v + f[3].v, t[1].v + t[3].v) + 30;
+        box(glass, x0, y0, x1 - x0, y1 - y0);
+    }
+
+    private void tile(int i) {
+        float[] r = motion.rects;
+        float hw = r[i * 4 + 2] / 2, hh = r[i * 4 + 3] / 2, cx = r[i * 4] + hw, cy = r[i * 4 + 1] + hh;
+        float z = 1 + .06f * motion.open[i].v, glow = Math.max(0, motion.led[i].v);
+        glass.i("mode", 1);
+        glass.f("rc", cx, cy, hw, hh * (1 + .03f * motion.open[i].v));
+        if (i < scene.apps) glass.f("art2", scene.appW / 2 * z, Dock.APPS_H / 2f * z);
+        else glass.f("art2", Dock.TOOL_W / 2f * z, Dock.TOOLS_H / 2f * z);
+        glass.f("glow", glow);
+        glass.f("press", i == motion.focus ? motion.press : 1);
+        color(i);
+        Gl.bind(1, artTex[i]);
+        float pad = 66 * glow + 6;
+        box(glass, cx - hw - pad, cy - hh - pad, (hw + pad) * 2, (hh + pad) * 2);
+    }
+}
