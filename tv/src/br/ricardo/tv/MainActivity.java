@@ -1071,13 +1071,16 @@ public final class MainActivity extends Activity {
         new Thread() {
             @Override public void run() {
                 Home h = new Home(MainActivity.this, 60_000);
-                final String problem = on ? new HomeSwitch(h).on() : new HomeSwitch(h).back();
+                final HomeSwitch s = new HomeSwitch(h);
+                final String problem = on ? s.on() : s.back();
+                if (problem != null) android.util.Log.w("TclGlass", "troca: " + problem);
                 h.close();
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         switching = false;
                         if (problem == null) { finish(); startActivity(Home.intent()); return; }
                         closeAll();
+                        if (on && s.nets != null && !s.nets.isEmpty()) { wifiFix(s.nets); return; }
                         Panel p = new Panel("Não deu");          // fica na tela para ler com calma
                         p.about = on ? "A troca não foi feita" : "O Google TV não voltou";
                         p.more = problem;
@@ -1087,6 +1090,52 @@ public final class MainActivity extends Activity {
                 });
             }
         }.start();
+    }
+
+    /** O Wi-Fi foi salvo pelos apps que a troca desliga: resolve aqui e segue com a troca. */
+    private void wifiFix(final List<HomeSwitch.Net> nets) {
+        HomeSwitch.Net at = null;
+        for (HomeSwitch.Net n : nets) if (n.now) at = n;
+        final HomeSwitch.Net now = at;
+        Panel p = new Panel("Falta o Wi-Fi");
+        p.about = now == null ? "Redes antigas impedem a troca" : "A rede em uso impede a troca";
+        p.more = now == null ? "A configuração do Google salvou: " + HomeSwitch.names(nets) + ". Você não está usando essas redes. A troca apagaria todas de qualquer jeito."
+                : "A configuração do Google salvou a rede " + now.ssid + ". Eu a esqueço e conecto de novo com a senha que você digitar. A senha não fica guardada no app.";
+        p.add("Agora não", new Runnable() { @Override public void run() { back(); } }).stay();
+        p.add(now == null ? "Esquecer e fazer a troca" : "Digitar a senha do Wi-Fi", new Runnable() {
+            @Override public void run() { if (now == null) wifiRun(nets, null, null); else wifiPassword(nets, now.ssid); }
+        });
+        show(p);
+    }
+    private void wifiPassword(final List<HomeSwitch.Net> nets, final String ssid) {
+        final EditText[] f = new EditText[1];
+        form("Senha do Wi-Fi.", new String[]{"Senha da rede " + ssid}, new String[]{""}, "Conectar e trocar", f, new Runnable() {
+            @Override public void run() { wifiRun(nets, ssid, f[0].getText().toString()); }
+        });
+        f[0].setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+    }
+    private void wifiRun(final List<HomeSwitch.Net> nets, final String ssid, final String pass) {
+        if (pass != null && !pass.isEmpty() && pass.length() < 8) { hint("A senha do Wi-Fi tem pelo menos 8 letras ou números"); return; }
+        hint(ssid == null ? "Esquecendo as redes antigas" : "Conectando de novo em " + ssid + ". Leva até 20 segundos");
+        ask(new Job() {
+            @Override public Object run(Home h) throws Exception {
+                HomeSwitch s = new HomeSwitch(h);
+                s.nets = nets;
+                if (ssid != null && !s.canJoin()) return "Esta TV não deixa o app conectar no Wi-Fi";      // antes de esquecer qualquer coisa
+                s.forget();
+                return ssid == null || s.join(ssid, pass) ? "" : "A rede não conectou. Confira a senha em Ajustes > Wi-Fi e tente a troca de novo";
+            }
+        }, new Then() {
+            @Override public void on(Object r) {
+                if ("".equals(r)) { homeSwitch(true); return; }
+                closeAll();
+                Panel p = new Panel("Wi-Fi");
+                p.about = "A troca não foi feita";
+                p.more = r == null ? "Perdi a conexão com a depuração da TV. Tente de novo." : (String) r;
+                p.add("Abrir o Wi-Fi", new Runnable() { @Override public void run() { start(new Intent(Settings.ACTION_WIFI_SETTINGS)); } });
+                show(p);
+            }
+        });
     }
 
     /** Apps que podem dormir sem mexer em imagem, som, HDMI, controle, loja ou Alexa. Cada um é escolha da pessoa. */
@@ -1188,6 +1237,15 @@ public final class MainActivity extends Activity {
     }
 
     private void askKey() {
+        final EditText[] f = new EditText[2];
+        form("Chave e cidade.", new String[]{"Chave de API do TMDB", "Cidade"}, new String[]{prefs.getString("tmdb", ""), prefs.getString("city", "")}, "Salvar", f, new Runnable() {
+            @Override public void run() {
+                prefs.edit().putString("tmdb", f[0].getText().toString().trim()).putString("city", f[1].getText().toString().trim()).apply();
+                load(true);
+            }
+        });
+    }
+    private void form(String name, String[] hints, String[] values, String button, EditText[] fields, final Runnable done) {
         final Dialog d = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
         d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(theme.paper));
         LinearLayout box = new LinearLayout(this);
@@ -1196,15 +1254,14 @@ public final class MainActivity extends Activity {
         box.setPadding((int) (90 * k), (int) (90 * k), (int) (700 * k), 0);
         Typeface font = Typeface.createFromAsset(getAssets(), "Funnel.ttf");
         TextView title = new TextView(this);
-        title.setText("Chave e cidade.");
+        title.setText(name);
         title.setTypeface(font);
         title.setTextColor(theme.ink);
         title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 76 * k);
         box.addView(title);
-        final EditText key = field(box, font, k, "Chave de API do TMDB", prefs.getString("tmdb", ""));
-        final EditText city = field(box, font, k, "Cidade", prefs.getString("city", ""));
+        for (int i = 0; i < hints.length; i++) fields[i] = field(box, font, k, hints[i], values[i]);
         TextView ok = new TextView(this);
-        ok.setText("Salvar");
+        ok.setText(button);
         ok.setTypeface(font);
         ok.setFocusable(true);
         ok.setClickable(true);
@@ -1214,12 +1271,11 @@ public final class MainActivity extends Activity {
         glow(ok, k);
         ok.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                prefs.edit().putString("tmdb", key.getText().toString().trim()).putString("city", city.getText().toString().trim()).apply();
                 d.dismiss();
-                load(true);
+                done.run();
             }
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (240 * k), -2);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) (330 * k), -2);
         lp.topMargin = (int) (34 * k);
         box.addView(ok, lp);
         d.setContentView(box);

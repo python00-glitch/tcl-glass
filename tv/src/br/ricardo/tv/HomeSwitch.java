@@ -34,14 +34,57 @@ public final class HomeSwitch {
         for (String l : tv.shell("pm list packages -d").split("\n")) if (l.trim().startsWith("package:")) s.add(l.trim().substring(8));
         return s;
     }
+    private String said = "";                 // última resposta da TV, para mostrar se algo falhar
+    private String detail() { String t = said.trim().replaceAll("\\s+", " "); return t.isEmpty() ? "" : " (" + (t.length() > 90 ? t.substring(0, 90) : t) + ")"; }
     private boolean disable(String pkg) throws Exception {
-        tv.shell("pm disable-user --user 0 " + pkg);
+        said = tv.shell("pm disable-user --user 0 " + pkg);
         return off().contains(pkg);           // confere no sistema, em vez de confiar na resposta
     }
     private boolean enable(String pkg) throws Exception {
         tv.shell("pm enable " + pkg);
         return !off().contains(pkg);
     }
+    // ---- Wi-Fi ----
+    /** Uma rede salva pelos apps que a troca desliga. */
+    public static final class Net { public final String id, ssid; public final boolean now; Net(String i, String s, boolean n) { id = i; ssid = s; now = n; } }
+    /** Depois de check(): as redes que impedem a troca. */
+    public List<Net> nets = new ArrayList<>();
+    public static String names(List<Net> l) { StringBuilder b = new StringBuilder(); for (Net n : l) b.append(b.length() > 0 ? ", " : "").append(n.ssid); return b.toString(); }
+
+    private List<Net> owned() throws Exception {
+        String dump = tv.shell("dumpsys wifi | grep -E 'ID: [0-9]+ SSID|cname=|^Wi-Fi is|mWifiInfo'");
+        if (!dump.contains("cname=") && !dump.contains("Wi-Fi is"))
+            return "0".equals(tv.shell("settings get global wifi_on").trim()) ? new ArrayList<Net>() : null;
+        // o relatório também cita redes já esquecidas (no histórico): só contam as que ainda existem
+        String saved = tv.shell("cmd wifi list-networks");
+        boolean sure = saved.contains("Network Id") || saved.toLowerCase(Locale.ROOT).contains("no networks");
+        Set<String> alive = new HashSet<>();
+        for (String l : saved.split("\n")) if (l.trim().matches("\\d+\\s.*")) alive.add(l.trim().split("\\s+")[0]);
+        Matcher c = Pattern.compile("mWifiInfo[: ]+SSID: \"?([^\",]*)").matcher(dump);
+        String on = c.find() ? c.group(1) : "";
+        Map<String, Net> out = new LinkedHashMap<>();
+        String id = "?", ssid = "sem nome";
+        Matcher m = Pattern.compile("\\bID: (\\d+) SSID: \"([^\"]*)\"|cname=([\\w.]+)").matcher(dump);
+        while (m.find()) {
+            if (m.group(1) != null) { id = m.group(1); ssid = m.group(2); }
+            else if ((m.group(3).equals(SETUP) || m.group(3).equals(GOOGLE)) && (!sure || alive.contains(id))) out.put(id, new Net(id, ssid, ssid.equals(on)));
+        }
+        return new ArrayList<>(out.values());
+    }
+    /** Esquece as redes que a troca apagaria de qualquer jeito. */
+    public void forget() throws Exception { for (Net n : nets) if (n.id.matches("\\d+")) tv.shell("cmd wifi forget-network " + n.id); }
+    public boolean canJoin() throws Exception { return tv.shell("cmd wifi help").contains("connect-network"); }
+    /** Salva a rede de novo, agora em nome do sistema. A senha vai só para a TV e não é guardada pelo app. */
+    public boolean join(String ssid, String pass) throws Exception {
+        tv.shell("cmd wifi connect-network " + quote(ssid) + (pass.isEmpty() ? " open" : " wpa2 " + quote(pass)));
+        for (int i = 0; i < 20; i++) {
+            if (tv.shell("dumpsys wifi | grep -m1 mWifiInfo").contains("COMPLETED")) return true;
+            Thread.sleep(1000);
+        }
+        return false;
+    }
+    static String quote(String s) { return "'" + s.replace("'", "'\\''") + "'"; }
+
     private String current() throws Exception {
         String[] l = tv.shell("cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME").trim().split("\n");
         return l[l.length - 1].trim();
@@ -55,12 +98,9 @@ public final class HomeSwitch {
             String all = tv.shell("pm list packages");
             if (!all.contains("package:" + GOOGLE + "\n") && !all.trim().endsWith("package:" + GOOGLE)) return "Não achei o Google TV para poder voltar depois";
             // desligar o app que salvou o Wi-Fi apagaria a rede, e não dá para recuperar
-            String wifi = tv.shell("dumpsys wifi | grep -o -E 'cname=[^ ]*|^Wi-Fi is [a-z]+'");
-            boolean known = wifi.contains("cname=") || wifi.contains("Wi-Fi is");
-            if (!known && !"0".equals(tv.shell("settings get global wifi_on").trim())) return "Não consegui conferir quem salvou o Wi-Fi";
-            Matcher m = Pattern.compile("cname=([\\w.]+)").matcher(wifi);
-            while (m.find()) if (m.group(1).equals(SETUP) || m.group(1).equals(GOOGLE))
-                return "Antes, esqueça o Wi-Fi nas configurações da TV e conecte de novo";
+            nets = owned();
+            if (nets == null) return "Não consegui conferir quem salvou o Wi-Fi";
+            if (!nets.isEmpty()) return "O Wi-Fi " + names(nets) + " foi salvo pela configuração do Google e sumiria com a troca";
             return null;
         } catch (Exception e) {
             return "Perdi a conexão com a TV antes de começar";
@@ -74,16 +114,20 @@ public final class HomeSwitch {
         try {
             tv.shell("appops set br.ricardo.tv AUTO_START allow || appops set br.ricardo.tv APP_AUTO_START allow");
             tv.ours(true);
-            if (!tv.shell("cmd package set-home-activity --user 0 " + OURS).contains("Success")) return undo("O Android não aceitou a tela nova");
+            said = tv.shell("cmd package set-home-activity --user 0 " + OURS);
+            if (!said.contains("Success")) return undo("O Android não aceitou a tela nova");
             if (!disable(SETUP)) return undo("A TV não deixou desligar a configuração do Google");
             if (!disable(GOOGLE)) return undo("A TV não deixou desligar o Google TV");
-            if (!current().startsWith("br.ricardo.tv/")) return undo("O botão Home continuou no Google TV");
+            for (int i = 0; i < 6 && !(said = current()).startsWith("br.ricardo.tv/"); i++) Thread.sleep(300);      // o Android leva um instante
+            if (!said.startsWith("br.ricardo.tv/")) return undo("O botão Home continuou no Google TV");
             return null;
         } catch (Exception e) {
+            said = "";
             return undo("A conexão caiu no meio da troca");
         }
     }
     private String undo(String why) {
+        why += detail();
         String more = off(false);
         return why + (more == null ? ". Voltei tudo como era" : ". E não consegui voltar sozinho: use o voltar.bat no PC");
     }
