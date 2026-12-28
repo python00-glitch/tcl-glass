@@ -9,7 +9,7 @@ import java.lang.reflect.Method;
 /**
  * Lado da TV do controle pelo celular. Roda pela depuração que você autorizou (app_process), lendo uma ordem por linha
  * na própria conexão: não abre porta nenhuma. "input keyevent" levaria quase um segundo por toque; assim é imediato.
- *   d 19 / u 19: aperta e solta uma tecla;  k 19: toque;  t texto: digita
+ *   d 19 / u 19: aperta e solta uma tecla;  k 19: toque;  t texto: digita;  q 0: menu rápido
  * Responde "S1" ou "S0" (tela acesa ou apagada) sempre que muda e a cada 2 segundos.
  */
 public final class Keys {
@@ -48,15 +48,43 @@ public final class Keys {
                 if (l.length() < 3) continue;
                 String v = l.substring(2);
                 switch (l.charAt(0)) {
-                    case 'k': int k = Integer.parseInt(v); key(k, true, 0); key(k, false, 0); break;
-                    case 'd': key(Integer.parseInt(v), true, 0); break;
-                    case 'r': key(Integer.parseInt(v), true, 1); break;
-                    case 'u': key(Integer.parseInt(v), false, 0); break;
+                    case 'k': int k = Integer.parseInt(v); if (!glass(k)) { key(k, true, 0); key(k, false, 0); } break;
+                    case 'd': int d = Integer.parseInt(v); if (glass(d)) taken = d; else { taken = 0; key(d, true, 0); } break;
+                    case 'r': int r = Integer.parseInt(v); if (r != taken) key(r, true, 1); else if (!in.ready() && r != 164) glass(r); break;
+                    case 'u': int u = Integer.parseInt(v); if (u == taken) taken = 0; else key(u, false, 0); break;
+                    case 'q': if (!panel(0)) { key(KeyEvent.KEYCODE_MENU, true, 0); key(KeyEvent.KEYCODE_MENU, false, 0); } break;
                     case 't': type(v); break;
                     default:
                 }
             } catch (Exception e) { System.err.println(e); }
         System.exit(0);
+    }
+
+    // ---- Painéis de vidro ----
+    private static int taken;
+    private static long deaf;
+    private static Process sh;
+    /** Volume e mudo vão para a corda de vidro. Se ela não responder, segue a tecla comum. */
+    private static boolean glass(int code) { return (code == 24 || code == 25 || code == 164) && SystemClock.uptimeMillis() > deaf && panel(code); }
+    /** Uma sessão só, sempre aberta: abrir uma por toque custaria tempo. */
+    private static boolean panel(int key) {
+        try {
+            if (sh == null) sh = new ProcessBuilder("sh").redirectErrorStream(true).start();
+            sh.getOutputStream().write(("cmd activity broadcast --user 0 -f 0x10000000 -a br.ricardo.tv.PILULA -p br.ricardo.tv --ei key " + key + "; echo '#'\n").getBytes("UTF-8"));
+            sh.getOutputStream().flush();
+            StringBuilder b = new StringBuilder();
+            InputStream i = sh.getInputStream();
+            for (long end = SystemClock.uptimeMillis() + 900; SystemClock.uptimeMillis() < end; ) {
+                if (i.available() == 0) { Thread.sleep(3); continue; }
+                int c = i.read();
+                if (c == '#') { boolean ok = b.indexOf("result=7") >= 0; if (!ok) deaf = SystemClock.uptimeMillis() + 8000; return ok; }
+                b.append((char) c);
+            }
+        } catch (Exception e) { System.err.println(e); }
+        if (sh != null) sh.destroy();
+        sh = null;
+        deaf = SystemClock.uptimeMillis() + 8000;
+        return false;
     }
 
     private static Object service(String name, String type) throws Exception {

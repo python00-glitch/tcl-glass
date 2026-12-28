@@ -58,7 +58,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void ready() { link.resume(); }
         @JavascriptInterface public void scan() { link.scan(); }
         @JavascriptInterface public void open(String ip) { if (ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) link.open(ip); }
-        @JavascriptInterface public void send(String line) { if (line.matches("[kdru] \\d{1,3}") || line.startsWith("t ") && line.indexOf('\n') < 0) link.send(line); }
+        @JavascriptInterface public void send(String line) { if (line.matches("[kdruq] \\d{1,3}") || line.startsWith("t ") && line.indexOf('\n') < 0) link.send(line); }
         @JavascriptInterface public void power() { link.power(); }
         @JavascriptInterface public void buzz(int strong) {
             Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);

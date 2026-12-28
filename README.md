@@ -10,6 +10,13 @@ Uma tela inicial de vidro para TVs TCL com Android TV, leve e sem propaganda, e 
 
 <table><tr><td width="68%"><img src="docs/img/tela.jpg" alt="Tela inicial com apps, filmes e ferramentas em vidro"><br><br><img src="docs/img/descanso.jpg" alt="Mar de pontos no descanso de tela"></td><td><img src="docs/img/controle.gif" alt="Controle no celular ligando a TV e digitando"></td></tr></table>
 
+
+## Volume e menu rápido em vidro (1.1.0)
+
+O volume é uma corda de vidro esticada entre os dois lados da TV: ela vibra a cada toque e uma conta desliza com o número. O botão de 3 listras abre uma pílula flutuante com som, timer, entradas, Wi-Fi, apps abertos, ajustes da TCL e desligar. Os dois aparecem por cima de qualquer app. Veja em [docs/video/paineis.mp4](docs/video/paineis.mp4).
+
+Eles usam um serviço de acessibilidade que só recebe teclas: não lê a tela. Para voltar aos painéis originais, vá em Ajustes, Volume e menu rápido.
+
 ## O que faz
 
 - **Vidro que refrata**, desenhado em OpenGL ES 2, em quatro modos: OLED Black, White, Grey e Kids.

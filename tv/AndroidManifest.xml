@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="br.ricardo.tv" android:versionCode="17" android:versionName="1.0.6">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="br.ricardo.tv" android:versionCode="18" android:versionName="1.1.0">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="29"/>
   <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.RECORD_AUDIO"/>
@@ -32,6 +33,10 @@
     <activity android:name=".ClaudeActivity" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
               android:configChanges="keyboard|keyboardHidden|orientation|screenSize|uiMode|navigation"/>
     <service android:name=".Sound" android:exported="false"/>
+    <service android:name=".Overlay" android:process=":pilula" android:label="@string/overlay_name" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+      <meta-data android:name="android.accessibilityservice" android:resource="@xml/overlay"/>
+    </service>
     <receiver android:name=".Sound$Boot" android:exported="true">
       <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
     </receiver>

@@ -49,6 +49,7 @@ public final class Sound extends Service {
     @Override public int onStartCommand(Intent i, int flags, int id) {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("som", "Modo de som", NotificationManager.IMPORTANCE_MIN));
+        if (i != null && i.hasExtra("mode")) prefs(this).edit().putInt("sound_mode", i.getIntExtra("mode", 0)).commit();      // veio do menu rápido
         int mode = Math.max(0, Math.min(NAMES.length - 1, prefs(this).getInt("sound_mode", 0)));
         startForeground(1, new Notification.Builder(this, "som").setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
                 .setContentTitle("Modo de som: " + NAMES[mode]).build());

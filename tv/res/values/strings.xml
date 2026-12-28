@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="overlay_name">Volume e menu rápido do TCL Glass</string>
+  <string name="overlay_about">Percebe os botões de volume, de mudo e o do menu rápido para mostrar os painéis de vidro. Não lê o que está na tela nem guarda as outras teclas.</string>
+</resources>

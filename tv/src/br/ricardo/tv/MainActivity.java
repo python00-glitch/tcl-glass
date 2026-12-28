@@ -69,6 +69,7 @@ public final class MainActivity extends Activity {
         prefs = getSharedPreferences("tela", MODE_PRIVATE);
         theme = Theme.of(prefs.getString("theme", "black"));
         fromInstaller(getIntent());
+        go = b == null ? getIntent().getStringExtra("go") : null;
         sfx = new Sfx(this);
         sfx.on = prefs.getBoolean("sound", true);
         monitor = new Monitor(this);
@@ -118,7 +119,9 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         if (fromInstaller(i)) loaded = 0;     // onResume vem em seguida e recarrega
-        if (i.hasCategory(Intent.CATEGORY_HOME)) toApps();      // botão Home
+        String to = i.getStringExtra("go");
+        if (to != null) go = to;
+        else if (i.hasCategory(Intent.CATEGORY_HOME)) toApps();      // botão Home
     }
 
     private void toApps() {
@@ -162,7 +165,20 @@ public final class MainActivity extends Activity {
     /** O que pode esperar a abertura terminar. */
     private void settle() {
         watch();
+        if ("abertos".equals(go)) { closeAll(); openApps(); }     // veio do menu rápido
+        go = null;
+        glass();
         if (prefs.getBoolean("wemo", false)) wemo(null);         // confere se o comando local segue de pé
+    }
+
+    private String go;
+    /** Parar o app à força desliga o serviço dos painéis; aqui ele volta, se a pessoa não o desligou. */
+    private void glass() {
+        final boolean want = prefs.getBoolean("glass", true);
+        if (Access.in(Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)) == want) return;
+        new Thread() {
+            @Override public void run() { Home h = new Home(MainActivity.this, 1500); try { Access.set(h, want); } catch (Exception ignored) { } h.close(); }
+        }.start();
     }
 
     @Override protected void onPause() {
@@ -916,6 +932,7 @@ public final class MainActivity extends Activity {
         }).detail(mine ? "desfaz a troca" : "no lugar do Google TV").stay();
         p.add("Desligar o que não uso", new Runnable() { @Override public void run() { extras(); } }).detail("TV mais leve").stay();
         p.add("Alexa", new Runnable() { @Override public void run() { alexa(); } }).detail("ligar a TV por voz").stay();
+        p.add("Volume e menu rápido", new Runnable() { @Override public void run() { glassMenu(); } }).detail("em vidro").stay();
         p.add("Imagem da TV", new Runnable() {
             @Override public void run() { firstOf("android.settings.PICTURE_SETTINGS", "com.android.tv.settings.PICTURE", Settings.ACTION_DISPLAY_SETTINGS); }
         }).detail("filtro, brilho, nitidez");
@@ -946,6 +963,33 @@ public final class MainActivity extends Activity {
         p.add("Digitar a chave e a cidade", new Runnable() { @Override public void run() { askKey(); } });
         p.add("Sobre", new Runnable() { @Override public void run() { about(); } }).stay();
         show(p);
+    }
+
+    private void glassMenu() {
+        final boolean on = prefs.getBoolean("glass", true);
+        Panel p = new Panel("Volume");
+        p.about = "Corda de vidro no volume e pílula no botão de 3 listras";
+        p.more = "Funcionam por cima de qualquer app. Desligados, voltam os painéis da TCL.";
+        p.add(on ? "Voltar aos painéis da TCL" : "Usar os painéis de vidro", new Runnable() {
+            @Override public void run() {
+                ask(new Job() { @Override public Object run(Home h) throws Exception { return Access.set(h, !on); } }, new Then() {
+                    @Override public void on(Object ok) {
+                        if (Boolean.TRUE.equals(ok)) prefs.edit().putBoolean("glass", !on).apply();
+                        hint(!Boolean.TRUE.equals(ok) ? "A TV não aceitou. Confira a Depuração USB" : on ? "Voltaram os painéis da TCL" : "Painéis de vidro ligados");
+                    }
+                });
+            }
+        });
+        if (on) {
+            p.add("Abrir o menu rápido", new Runnable() { @Override public void run() { order(Overlay.OPEN); } });
+            p.add("Ensinar o botão do controle", new Runnable() { @Override public void run() { order(Overlay.LEARN); } }).detail("se ele abrir o da TCL");
+        }
+        show(p);
+    }
+    private void order(final int key) {
+        ask(new Job() {
+            @Override public Object run(Home h) throws Exception { return h.shell("am broadcast -a " + Overlay.ACTION + " -p br.ricardo.tv --ei key " + key).contains("result=" + Overlay.MINE); }
+        }, new Then() { @Override public void on(Object ok) { if (!Boolean.TRUE.equals(ok)) hint("Os painéis de vidro não responderam. Desligue e ligue de novo aqui"); } });
     }
 
     private void powerMenu() {

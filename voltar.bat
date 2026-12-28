@@ -35,6 +35,7 @@ if errorlevel 1 goto falha
 "%ADB%" -s %IP%:5555 shell "pm enable com.google.android.tungsten.setupwraith"
 "%ADB%" -s %IP%:5555 shell "cmd package set-home-activity --user 0 com.google.android.apps.tv.launcherx/.home.HomeActivity"
 "%ADB%" -s %IP%:5555 shell "for p in com.google.android.youtube.tvmusic com.google.android.play.games com.tcl.messagebox com.tcl.usercenter com.tcl.esticker com.tcl.ocean.instructions com.tcl.logkit com.tcl.miracast; do pm enable $p; done"
+"%ADB%" -s %IP%:5555 shell "E=$(settings get secure enabled_accessibility_services | tr ':' '\n' | grep -v br.ricardo.tv | tr '\n' ':'); E=${E%%:}; if [ ${#E} -gt 4 ]; then settings put secure enabled_accessibility_services $E; else settings delete secure enabled_accessibility_services; fi"
 "%ADB%" -s %IP%:5555 shell "input keyevent KEYCODE_HOME"
 echo.
 echo Pronto. O Google TV e todos os apps desligados pelo TCL Glass voltaram.
