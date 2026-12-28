@@ -49,9 +49,9 @@ public final class Keys {
                 String v = l.substring(2);
                 switch (l.charAt(0)) {
                     case 'k': int k = Integer.parseInt(v); if (!glass(k)) { key(k, true, 0); key(k, false, 0); } break;
-                    case 'd': int d = Integer.parseInt(v); if (glass(d)) taken = d; else { taken = 0; key(d, true, 0); } break;
-                    case 'r': int r = Integer.parseInt(v); if (r != taken) key(r, true, 1); else if (!in.ready() && r != 164) glass(r); break;
-                    case 'u': int u = Integer.parseInt(v); if (u == taken) taken = 0; else key(u, false, 0); break;
+                    case 'd': int d = Integer.parseInt(v); if (d == 3 ? SystemClock.uptimeMillis() > deaf && panel(-4) : glass(d)) taken = d; else { taken = 0; key(d, true, 0); } break;
+                    case 'r': int r = Integer.parseInt(v); if (r != taken) key(r, true, 1); else if (!in.ready() && r != 164 && r != 3) glass(r); break;
+                    case 'u': int u = Integer.parseInt(v); if (u == taken) { taken = 0; if (u == 3 && !panel(-5)) { key(3, true, 0); key(3, false, 0); } } else key(u, false, 0); break;
                     case 'q':       // sem os painéis, a tecla comum de cada um
                         boolean recent = v.equals("3");
                         if (!panel(recent ? -3 : 0)) { int c2 = recent ? KeyEvent.KEYCODE_APP_SWITCH : KeyEvent.KEYCODE_MENU; key(c2, true, 0); key(c2, false, 0); }

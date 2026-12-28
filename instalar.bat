@@ -1,8 +1,8 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-title TCL Glass 1.2.0
-echo === Instalador do TCL Glass 1.2.0 ===
+title TCL Glass 1.3.0
+echo === Instalador do TCL Glass 1.3.0 ===
 echo.
 set "ADB="
 if exist "%~dp0platform-tools\adb.exe" set "ADB=%~dp0platform-tools\adb.exe"
@@ -43,16 +43,18 @@ rem A TCL bloqueia apps em segundo plano; isto libera so este
 "%ADB%" -s %IP%:5555 shell "appops set br.ricardo.tv AUTO_START allow || appops set br.ricardo.tv APP_AUTO_START allow" >nul 2>&1
 rem Volume e menu rapido em vidro: entra na lista sem tirar outros servicos
 "%ADB%" -s %IP%:5555 shell "S=br.ricardo.tv/br.ricardo.tv.Overlay; E=$(settings get secure enabled_accessibility_services); case $E in *$S*) ;; null) E=$S;; '') E=$S;; *) E=$E:$S;; esac; settings put secure enabled_accessibility_services $E; settings put secure accessibility_enabled 1"
+rem Descanso de tela: o mar de pontos no lugar das fotos do Google. Guarda o antigo para o voltar.bat
+"%ADB%" -s %IP%:5555 shell "S=br.ricardo.tv/br.ricardo.tv.Rest; O=$(settings get secure screensaver_components); case $O in $S) ;; *) settings put global tclglass_descanso $O;; esac; settings put secure screensaver_components $S; settings put secure screensaver_enabled 1; settings put secure screensaver_activate_on_sleep 1"
 set "EXTRA="
 if defined CHAVE set "EXTRA=--es tmdb '%CHAVE%'"
 if defined CIDADE set "EXTRA=%EXTRA% --es city '%CIDADE%'"
 "%ADB%" -s %IP%:5555 shell "am start -n br.ricardo.tv/.MainActivity %EXTRA%" >nul
 echo.
-echo Versao que esta na TV agora (tem que ser 1.2.0):
+echo Versao que esta na TV agora (tem que ser 1.3.0):
 "%ADB%" -s %IP%:5555 shell "dumpsys package br.ricardo.tv | grep versionName"
 echo.
 echo Gravando a ficha da TV em ficha.txt, para usar se algo falhar...
-"%ADB%" -s %IP%:5555 shell "getprop ro.product.model; getprop ro.board.platform; getprop ro.build.display.id; wm size; wm density; echo MODOS; dumpsys display | grep -iE 'supportedModes|mActiveMode|fps=' | head -20; echo PLACA; dumpsys SurfaceFlinger | grep -i GLES | head -3; echo SOM; dumpsys media.audio_flinger | grep -iE 'effect|session' | head -40; echo AJUSTES; for n in system secure global; do echo $n; settings list $n | grep -iE 'picture|backlight|sharp|contrast|satur|color|hdr|memc|motion|sound|audio|dolby|refresh|vrr'; done; echo TELAS; cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME; echo APPS; pm list packages -s; echo INSTALADOS; pm list packages -3; echo DESLIGADOS; pm list packages -d; echo ALEXA; for n in system secure global; do settings list $n | grep -iE 'standby|wol|wake|quick|fast_?(boot|start)|sleep'; done; getprop | grep -iE 'wol|wowl|standby|quick|fastboot|str_|suspend'; for p in com.tcl.smartalexa com.tcl.assistant; do echo [$p]; appops get $p | grep -iE 'start|background'; am get-standby-bucket $p; pidof $p; done; dumpsys deviceidle whitelist | grep -iE 'tcl|ricardo'; echo PAINEIS; settings get secure enabled_accessibility_services; dumpsys accessibility | grep -iE 'ricardo|crashed' | head; echo TROCA; getprop ro.product.manufacturer; logcat -d -s TclGlass | tail -20; cmd wifi list-networks | cut -c1-3; dumpsys wifi | grep -oE 'ID: [0-9]+ SSID|cname=[^ ]*' | tail -40; cmd wifi help | grep -c connect-network; cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME" > "%~dp0ficha.txt" 2>&1
+"%ADB%" -s %IP%:5555 shell "getprop ro.product.model; getprop ro.board.platform; getprop ro.build.display.id; wm size; wm density; echo MODOS; dumpsys display | grep -iE 'supportedModes|mActiveMode|fps=' | head -20; echo PLACA; dumpsys SurfaceFlinger | grep -i GLES | head -3; echo SOM; dumpsys media.audio_flinger | grep -iE 'effect|session' | head -40; echo AJUSTES; for n in system secure global; do echo $n; settings list $n | grep -iE 'picture|backlight|sharp|contrast|satur|color|hdr|memc|motion|sound|audio|dolby|refresh|vrr'; done; echo TELAS; cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME; echo APPS; pm list packages -s; echo INSTALADOS; pm list packages -3; echo DESLIGADOS; pm list packages -d; echo ALEXA; for n in system secure global; do settings list $n | grep -iE 'standby|wol|wake|quick|fast_?(boot|start)|sleep'; done; getprop | grep -iE 'wol|wowl|standby|quick|fastboot|str_|suspend'; for p in com.tcl.smartalexa com.tcl.assistant; do echo [$p]; appops get $p | grep -iE 'start|background'; am get-standby-bucket $p; pidof $p; done; dumpsys deviceidle whitelist | grep -iE 'tcl|ricardo'; echo PAINEIS; settings get secure enabled_accessibility_services; dumpsys accessibility | grep -iE 'ricardo|crashed' | head; echo DESCANSO; settings get secure screensaver_components; settings get global tclglass_descanso; echo TROCA; getprop ro.product.manufacturer; logcat -d -s TclGlass | tail -20; cmd wifi list-networks | cut -c1-3; dumpsys wifi | grep -oE 'ID: [0-9]+ SSID|cname=[^ ]*' | tail -40; cmd wifi help | grep -c connect-network; cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME" > "%~dp0ficha.txt" 2>&1
 echo Pronto.
 echo.
 pause

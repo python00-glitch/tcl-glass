@@ -22,7 +22,7 @@ import java.util.*;
  */
 public final class Overlay extends AccessibilityService {
     static final String ACTION = "br.ricardo.tv.PILULA", INSIDE = "br.ricardo.tv.permission.PAINEIS";
-    static final int OPEN = 0, PING = -1, LEARN = -2, RECENTS = -3, MINE = 7;
+    static final int OPEN = 0, PING = -1, LEARN = -2, RECENTS = -3, HOME_DOWN = -4, HOME_UP = -5, MINE = 7;
     private static final int SOUND = 1, TIMER = 2, HDMI = 3, WIFI = 4, APPS = 5, TUNE = 6, POWER = 7, NOTE = 8, SOON = 9, RECENT = 10;
     private static final long HOLD = 3000, HINT = 500;      // segurar Início
     private static final int[] MINUTES = {0, 15, 30, 60, 90, 120};
@@ -56,7 +56,14 @@ public final class Overlay extends AccessibilityService {
         registerReceiver(system, f);
         Log.i("TclGlass", "painéis de vidro prontos, botão " + quick());
     }
-    @Override public void onAccessibilityEvent(AccessibilityEvent e) { }
+    /** Só chega a troca de janela, com o nome do app: é como sei de quem é a miniatura. */
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (own == null || e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.getPackageName() == null) return;
+        String pkg = e.getPackageName().toString();
+        if (pkg.contains("inputmethod")) return;                                                      // o teclado abre por cima do app
+        if (pkg.equals(getPackageName()) && !String.valueOf(e.getClassName()).startsWith(getPackageName())) return;      // nossos painéis também
+        front = pkg;
+    }
     @Override public void onInterrupt() { }
     @Override public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
@@ -72,7 +79,9 @@ public final class Overlay extends AccessibilityService {
             try {
                 if (k == OPEN) toggle();
                 else if (k == LEARN) learn();
-                else if (k == RECENTS) { if (recents.isOpen()) closeRecents(); else openRecents(); }
+                else if (k == RECENTS) { if (recents.isOpen()) closeRecents(); else { snap(); openRecents(); } }
+                else if (k == HOME_DOWN) home(true, 0);
+                else if (k == HOME_UP) ok = home(false, 0);
                 else if (k > 0) ok = volume(k, true);
             } catch (Throwable e) { ok = false; Log.w("TclGlass", "painel", e); }
             if (isOrderedBroadcast()) setResultCode(ok ? MINE : 0);
@@ -120,8 +129,10 @@ public final class Overlay extends AccessibilityService {
     /** O toque curto só vira Início ao soltar; por isso a tecla fica aqui e o Início é pedido de novo ao Android. */
     private boolean home(boolean down, int repeat) {
         if (down) {
-            if (repeat > 0 || homeDown) return homeDown;
+            if (repeat > 0) return homeDown;
             homeDown = true;
+            handler.removeCallbacks(filling);
+            if (!recents.isOpen() && !pill.isOpen()) snap();
             homeAt = SystemClock.uptimeMillis();
             handler.postDelayed(filling, HINT);
             return true;
@@ -132,8 +143,32 @@ public final class Overlay extends AccessibilityService {
         if (recents.isOpen()) { if (SystemClock.uptimeMillis() - homeAt >= HOLD) return true; }     // soltou depois de abrir
         close();
         closeRecents();
-        if (!performGlobalAction(GLOBAL_ACTION_HOME)) go(Home.intent());
+        if (shooting) { leaving = true; handler.postDelayed(leave, 220); }      // espera a miniatura, no máximo um piscar
+        else leave.run();
         return true;
+    }
+    private boolean leaving;
+    private final Runnable leave = new Runnable() {
+        @Override public void run() { leaving = false; if (!performGlobalAction(GLOBAL_ACTION_HOME)) go(Home.intent()); }
+    };
+
+    // ---- Miniatura de onde a pessoa parou ----
+    private String front;
+    private boolean shooting;
+    private void snap() {
+        final String pkg = front;
+        if (Build.VERSION.SDK_INT < 30 || shooting || pkg == null || pkg.equals(getPackageName()) || !shared().getBoolean("peek", true)) return;
+        shooting = true;
+        final Runnable taken = new Runnable() {
+            @Override public void run() {
+                handler.post(new Runnable() {
+                    @Override public void run() { shooting = false; if (leaving) { handler.removeCallbacks(leave); leave.run(); } }
+                });
+            }
+        };
+        try {
+            Shot.take(this, taken, new Shot.Done() { @Override public void on(Bitmap b) { if (b != null) brush.peek(pkg, b.getWidth() > 1 ? b : null); } });
+        } catch (RuntimeException e) { shooting = false; Log.w("TclGlass", "prévia", e); }
     }
     private final Runnable filling = new Runnable() {
         @Override public void run() {
@@ -209,9 +244,21 @@ public final class Overlay extends AccessibilityService {
         if (list == null) return;
         if (list.isEmpty()) { closeRecents(); note("Nenhum app recente", Icons.RECENT, 2500); return; }
         List<Recents.Card> cards = new ArrayList<>();
-        for (Tasks.Task t : list) cards.add(new Recents.Card(t.id, t.pkg, apps.get(t.pkg).loadLabel(getPackageManager()).toString(), Tasks.ago(t) + (OpenApps.closable(t.pkg) ? ", seta para cima fecha" : "")));
+        for (Tasks.Task t : list) {
+            String note = Tasks.ago(t) + (!t.alive ? ", " + t.why : (t.memory > 0 ? ", usando " + Tasks.size(t.memory) : "") + (t.empty ? ", abre do início" : "") + (OpenApps.closable(t.pkg) ? ". Para cima, fecha" : ""));
+            Recents.Card c = new Recents.Card(t.id, t.pkg, apps.get(t.pkg).loadLabel(getPackageManager()).toString(), note);
+            if (!t.alive) c.tag = "Fechado";
+            c.mb = t.alive ? t.memory / 1024f : 0;
+            cards.add(c);
+        }
+        ram();
         recents.fill(cards, Tasks.start(list));
         recentSheet.wake();
+    }
+    private void ram() {
+        ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
+        ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(m);
+        recents.ram(m.availMem / 1048576f, m.totalMem / 1048576f);
     }
     /** Traz a mesma tarefa de volta, sem abrir o app de novo: é isso que devolve a pessoa ao ponto em que estava. */
     private void resume(final Recents.Card c) {
@@ -239,7 +286,10 @@ public final class Overlay extends AccessibilityService {
         recents.remove(c);
         if (recents.selected() == null) closeRecents();
         new Thread() {
-            @Override public void run() { Home h = new Home(Overlay.this, 1500); try { h.shell("am force-stop " + c.pkg); } catch (Exception ignored) { } h.close(); }
+            @Override public void run() { Home h = new Home(Overlay.this, 1500); try { h.shell("am force-stop " + c.pkg); Thread.sleep(700); } catch (Exception ignored) { }
+                h.close();
+                handler.post(new Runnable() { @Override public void run() { if (recents.isOpen()) { ram(); recentSheet.wake(); } } });
+            }
         }.start();
     }
 
@@ -503,6 +553,17 @@ public final class Overlay extends AccessibilityService {
         private static final int PW = 438, PH = 246;
         private final Map<String, BitmapShader> pictures = Collections.synchronizedMap(new HashMap<String, BitmapShader>());
         private final Matrix place = new Matrix();
+        /** Guarda a miniatura mais nova de cada app; null apaga. No máximo oito, as mais recentes. */
+        private final LinkedHashMap<String, Boolean> peeks = new LinkedHashMap<>();
+        synchronized void peek(String pkg, Bitmap b) {
+            peeks.remove(pkg);
+            if (b == null) { pictures.remove("tela:" + pkg); return; }
+            peeks.put(pkg, true);
+            pictures.put("tela:" + pkg, new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+            sizes.put("tela:" + pkg, new int[]{b.getWidth(), b.getHeight()});
+            if (peeks.size() > 8) { String old = peeks.keySet().iterator().next(); peeks.remove(old); pictures.remove("tela:" + old); }
+        }
+        private final Map<String, int[]> sizes = Collections.synchronizedMap(new HashMap<String, int[]>());
         /** Fora da linha da tela: o banner de TV do app ou, sem ele, o ícone no centro. */
         void picture(String pkg, ResolveInfo i) {
             if (i == null || pictures.containsKey(pkg)) return;
@@ -510,6 +571,12 @@ public final class Overlay extends AccessibilityService {
                 PackageManager pm = ctx.getPackageManager();
                 Drawable d = i.activityInfo.loadBanner(pm);
                 boolean wide = d != null && d.getIntrinsicWidth() > 0;
+                Drawable small = i.loadIcon(pm);
+                Bitmap ib = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888);
+                small.setBounds(0, 0, 72, 72);
+                small.draw(new Canvas(ib));
+                pictures.put("icone:" + pkg, new BitmapShader(ib, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+                sizes.put("icone:" + pkg, new int[]{72, 72});
                 if (!wide) d = i.loadIcon(pm);
                 Bitmap b = Bitmap.createBitmap(PW, PH, Bitmap.Config.ARGB_8888);
                 Canvas c = new Canvas(b);
@@ -526,7 +593,8 @@ public final class Overlay extends AccessibilityService {
         @Override public boolean image(String key, float x, float y, float w, float h, float r, float alpha) {
             BitmapShader s = pictures.get(key);
             if (s == null) return false;
-            place.setScale(w / PW, h / PH);
+            int[] z = sizes.get(key);
+            place.setScale(w / (z == null ? PW : z[0]), h / (z == null ? PH : z[1]));
             place.postTranslate(x, y);
             s.setLocalMatrix(place);
             p.setStyle(Paint.Style.FILL);

@@ -7,14 +7,23 @@ import java.util.*;
  * fechando em luz; completa, ela se abre no painel.
  */
 public final class Recents {
-    public static final float W = 1600, H = 480;
-    private static final float BOTTOM = 410, BEAD = 106, TALL = 306, STEP = 316, CW = 292, CH = 164, SIDE = 40;
+    public static final float W = 1600, H = 530;
+    private static final float BOTTOM = 466, BEAD = 106, TALL = 362, STEP = 316, CW = 292, CH = 164, SIDE = 40;
     public static final class Card {
         final int task; final String pkg, name, note;
+        /** Rótulo no cartão quando o app já não está aberto; e quanto ele ocupa, em MB. */
+        public String tag = ""; public float mb;
         float on, v, x = Float.NaN, vx, in;
         public Card(int task, String pkg, String name, String note) { this.task = task; this.pkg = pkg; this.name = name; this.note = note; }
     }
     public int accent = 0xffffb21a;
+    private float free, total, used, mine;                // MB
+    private String left = "";
+    public void ram(float freeMb, float totalMb) {
+        if (total == 0) used = totalMb - freeMb;
+        free = freeMb; total = totalMb;
+        left = Tasks.size((long) (freeMb * 1024)) + " livres de " + Tasks.size((long) (totalMb * 1024)) + " de RAM";
+    }
     final List<Card> cards = new ArrayList<>();
     int sel;
     private float show, vs, target, grow, vg, hold, off, vo, press, spin;
@@ -43,6 +52,7 @@ public final class Recents {
     public boolean busy() {
         if (holding || open && cards.isEmpty() && target > 0 || press > .01f || Math.abs(target - show) + Math.abs(vs) > .004f) return true;
         if (Math.abs((open && !cards.isEmpty() ? 1 : 0) - grow) + Math.abs(vg) > .004f || Math.abs(scroll() - off) + Math.abs(vo) > .004f) return true;
+        if (Math.abs(total - free - used) > 1 || selected() != null && Math.abs(selected().mb - mine) > .5f) return true;
         for (int i = 0; i < cards.size(); i++) { Card c = cards.get(i); if (Math.abs((i == sel ? 1 : 0) - c.on) + Math.abs(c.v) > .006f || Math.abs(c.vx) > .02f || Math.abs(i - c.x) > .003f || c.in < .99f) return true; }
         return false;
     }
@@ -61,6 +71,9 @@ public final class Recents {
             }
         }
         for (int i = 0; i < cards.size(); i++) if (grow > .3f) cards.get(i).in += (1 - cards.get(i).in) * Math.min(1, dt * (11 - Math.min(5, i)));
+        Card now = selected();
+        used += (total - free - used) * Math.min(1, dt * 9);
+        mine += ((now == null ? 0 : now.mb) - mine) * Math.min(1, dt * 11);
         press *= (float) Math.exp(-dt * 8);
         spin = (spin + dt * 1.1f) % 1;
     }
@@ -69,7 +82,7 @@ public final class Recents {
         float s = Math.max(0, Math.min(1, show));
         if (s < .01f) return;
         float g = Math.max(0, Math.min(1, grow)), n = seen(), wide = n * STEP - (STEP - CW) + SIDE * 2;
-        float w = BEAD + (Math.max(420, wide) - BEAD) * g, h = BEAD + (TALL - BEAD) * g, x = W / 2 - w / 2, y = BOTTOM - h + (1 - s) * 130, r = Math.min(h / 2, 53 + 11 * g);
+        float w = BEAD + (Math.max(640, wide) - BEAD) * g, h = BEAD + (TALL - BEAD) * g, x = W / 2 - w / 2, y = BOTTOM - h + (1 - s) * 130, r = Math.min(h / 2, 53 + 11 * g);
         Pill.glass(ink, x, y, w, h, r, s);
 
         float b = s * Math.max(0, 1 - g * 3);
@@ -86,6 +99,7 @@ public final class Recents {
         }
         if (g < .05f) return;
         float row = y + 26 + CH / 2, start = W / 2 - (n - 1) * STEP / 2;
+        meter(ink, x + SIDE, y + h - 34, w - SIDE * 2, s * Math.max(0, (g - .8f) / .2f));
         for (int pass = 0; pass < 2; pass++) for (int i = 0; i < cards.size(); i++) {
             Card c = cards.get(i);
             if ((i == sel) != (pass == 1) || Float.isNaN(c.x)) continue;      // o escolhido por cima
@@ -95,10 +109,23 @@ public final class Recents {
             float k = (.90f + .10f * o - .03f * press * o) * (.94f + .06f * c.in), cw = CW * k, ch = CH * k, l = px - cw / 2, t = row - ch / 2 + 4 * (1 - o), cr = 24 * k;
             if (o > .02f) for (int q = 4; q > 0; q--) ink.round(l - q * 4, t - q * 4 + 6, cw + q * 8, ch + q * 8, cr + q * 4, Slider.alpha(accent, .03f * o * a), Slider.alpha(accent, .10f * o * a));
             ink.round(l, t, cw, ch, cr, Slider.alpha(0xff3a3f4a, a), Slider.alpha(0xff1b1e25, a));
-            if (!ink.image(c.pkg, l, t, cw, ch, cr, a * (.72f + .28f * o))) {
+            float lit = a * (.72f + .28f * o) * (c.tag.isEmpty() ? 1 : .5f);
+            boolean peek = ink.image("tela:" + c.pkg, l, t, cw, ch, cr, lit);
+            if (!peek && !ink.image(c.pkg, l, t, cw, ch, cr, lit)) {
                 float size = 34, m = ink.measure(c.name, size, 600);
                 if (m > cw - 30) { size *= (cw - 30) / m; m = cw - 30; }
                 ink.text(c.name, px - m / 2, t + ch / 2 + size * .35f, size, 600, Slider.alpha(0xffffffff, a * (.7f + .3f * o)));
+            }
+            if (peek) {      // a prévia diz onde parou; o ícone, de qual app é
+                float e = 46 * k;
+                ink.round(l + 10 * k - 3, t + ch - e - 10 * k - 3, e + 6, e + 6, 15 * k, Slider.alpha(0xff000000, .45f * a), Slider.alpha(0xff000000, .55f * a));
+                ink.image("icone:" + c.pkg, l + 10 * k, t + ch - e - 10 * k, e, e, 12 * k, a);
+            }
+            if (!c.tag.isEmpty()) {
+                float tw = ink.measure(c.tag, 19 * k, 560), lw = tw + 24 * k, lh = 32 * k, lx = l + cw - lw - 10 * k, ly = t + 10 * k;
+                ink.round(lx, ly, lw, lh, lh / 2, Slider.alpha(0xff0c0e13, .82f * a), Slider.alpha(0xff0c0e13, .82f * a));
+                ink.ring(lx, ly, lw, lh, lh / 2, 1.2f, Slider.alpha(0xffffffff, .45f * a), Slider.alpha(0xffffffff, .2f * a));
+                ink.text(c.tag, lx + 12 * k, ly + 22.5f * k, 19 * k, 560, Slider.alpha(0xffffffff, a));
             }
             ink.ring(l + 1, t + 1, cw - 2, ch - 2, cr - 1, 1.6f + .9f * o, Slider.alpha(0xffffffff, (.34f + .6f * o) * a), Slider.alpha(Slider.blend(0xffffffff, accent, o), (.12f + .8f * o) * a));
             if (o > .4f) {
@@ -107,6 +134,19 @@ public final class Recents {
                 ink.text(c.note, inside(px, wt, x, w), row + CH / 2 + 78, 22, 430, Slider.alpha(0xffffffff, .72f * q));
             }
         }
+    }
+    /** A memória da TV num fio de vidro: o que está ocupado, em claro; a parte do app escolhido, na cor da luz. */
+    private void meter(Ink ink, float x, float y, float w, float a) {
+        if (total <= 0 || a < .01f) return;
+        float tw = ink.measure(left, 21, 460), bw = w - tw - 26, h = 10, u = Math.max(0, Math.min(1, used / total)), m = Math.min(u, mine / total);
+        ink.round(x, y - h / 2, bw, h, h / 2, Slider.alpha(0xff000000, .42f * a), Slider.alpha(0xffffffff, .14f * a));
+        if (u * bw > h) ink.round(x, y - h / 2, u * bw, h, h / 2, Slider.alpha(0xffffffff, .72f * a), Slider.alpha(0xffffffff, .40f * a));
+        if (m * bw > 2) {
+            float mw = Math.max(h, m * bw), mx = x + Math.max(h, u * bw) - mw;
+            ink.round(mx - 3, y - h / 2 - 3, mw + 6, h + 6, h / 2 + 3, Slider.alpha(accent, .22f * a), Slider.alpha(accent, .32f * a));
+            ink.round(mx, y - h / 2, mw, h, h / 2, Slider.alpha(Slider.blend(accent, 0xffffffff, .35f), a), Slider.alpha(accent, a));
+        }
+        ink.text(left, x + w - tw, y + 7.5f, 21, 460, Slider.alpha(0xffffffff, .82f * a));
     }
     private static float inside(float px, float text, float x, float w) { return Math.max(x + 34, Math.min(x + w - 34 - text, px - text / 2)); }
 }

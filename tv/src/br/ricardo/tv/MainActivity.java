@@ -168,6 +168,7 @@ public final class MainActivity extends Activity {
         if ("abertos".equals(go)) { closeAll(); openApps(); }     // veio do menu rápido
         go = null;
         glass();
+        dream(prefs.getBoolean("dream", true), false);
         if (prefs.getBoolean("wemo", false)) wemo(null);         // confere se o comando local segue de pé
     }
 
@@ -934,6 +935,10 @@ public final class MainActivity extends Activity {
         p.add("Desligar o que não uso", new Runnable() { @Override public void run() { extras(); } }).detail("TV mais leve").stay();
         p.add("Alexa", new Runnable() { @Override public void run() { alexa(); } }).detail("ligar a TV por voz").stay();
         p.add("Volume e menu rápido", new Runnable() { @Override public void run() { glassMenu(); } }).detail("em vidro").stay();
+        final boolean sea = prefs.getBoolean("dream", true);
+        p.add("Descanso de tela", new Runnable() {
+            @Override public void run() { prefs.edit().putBoolean("dream", !sea).apply(); dream(!sea, true); }
+        }).detail(sea ? "TCL Glass" : "o do Google");
         p.add("Imagem da TV", new Runnable() {
             @Override public void run() { firstOf("android.settings.PICTURE_SETTINGS", "com.android.tv.settings.PICTURE", Settings.ACTION_DISPLAY_SETTINGS); }
         }).detail("filtro, brilho, nitidez");
@@ -966,6 +971,14 @@ public final class MainActivity extends Activity {
         show(p);
     }
 
+    /** Descanso de tela da TV inteira: o nosso ou o que ela usava antes. O Google às vezes põe o dele de volta, então confere sempre. */
+    private void dream(final boolean want, final boolean tell) {
+        if (Rest.ours(this) == want) return;
+        final Job job = new Job() { @Override public Object run(Home h) throws Exception { h.shell(want ? Rest.ON : Rest.OFF); return true; } };
+        if (tell) ask(job, new Then() { @Override public void on(Object ok) { hint(Boolean.TRUE.equals(ok) ? want ? "Descanso: mar de pontos na TV inteira" : "Voltou o descanso que a TV usava" : "A TV não aceitou. Confira a Depuração USB"); } });
+        else new Thread() { @Override public void run() { Home h = new Home(MainActivity.this, 1500); try { job.run(h); } catch (Exception ignored) { } h.close(); } }.start();
+    }
+
     private void glassMenu() {
         final boolean on = prefs.getBoolean("glass", true);
         Panel p = new Panel("Volume");
@@ -983,6 +996,10 @@ public final class MainActivity extends Activity {
         });
         if (on) {
             p.add("Abrir o menu rápido", new Runnable() { @Override public void run() { order(Overlay.OPEN); } });
+            final boolean peek = prefs.getBoolean("peek", true);
+            p.add("Prévia nos recentes", new Runnable() {
+                @Override public void run() { prefs.edit().putBoolean("peek", !peek).commit(); hint(peek ? "Recentes sem miniatura da tela" : "Recentes com miniatura de onde você parou"); }
+            }).detail(peek ? "ligada" : "desligada");
             p.add("Ensinar o botão do controle", new Runnable() { @Override public void run() { order(Overlay.LEARN); } }).detail("se ele abrir o da TCL");
         }
         show(p);

@@ -44,12 +44,20 @@ public class PanelsTest {
         ok(Tasks.start(t) == 1 && Tasks.start(t.subList(1, 3)) == 0 && Tasks.start(t.subList(0, 1)) == 0, "foco no app anterior");
         ok(Tasks.ago(t.get(1)).equals("há 12 min") && Tasks.ago(t.get(2)).equals("há 2 h") && Tasks.ago(t.get(3)).equals("aberto") && Tasks.ago(t.get(0)).equals("na tela agora"), "tempo");
         ok(Tasks.read("", Arrays.asList("a")).isEmpty() && Tasks.read("sh: dumpsys: not found", Arrays.asList("a")).isEmpty(), "sem lista");
+        String live = "=PROCESSOS=\n  RSS NAME\n 1 init\n 2 a\n 3 b\n 4 c\n 5 d\n215040 com.netflix.ninja\n 9000 com.netflix.ninja:web\n 30000 com.google.android.youtube.tv:push\n 50000 com.apple.atve.androidtv.appletv\n=SAIDAS=\n  package: com.google.android.youtube.tv\n   process=com.google.android.youtube.tv:push reason=10 (USER REQUESTED) status=0\n   process=com.google.android.youtube.tv reason=3 (LOW_MEMORY) status=0\n   process=com.google.android.youtube.tv reason=1 (EXIT_SELF) status=0\n  package: com.disney.disneyplus\n   process=com.disney.disneyplus reason=2 (SIGNALED) status=9\n";
+        t = Tasks.read(dump.replace("realActivity={com.netflix.ninja/com.netflix.ninja.MainActivity}", "Activities=[]") + live, Arrays.asList("com.netflix.ninja", "com.google.android.youtube.tv", "com.disney.disneyplus", "com.apple.atve.androidtv.appletv"));
+        ok(t.size() == 4 && t.get(0).alive && t.get(0).empty && t.get(0).memory == 224040, "netflix viva");
+        ok(!t.get(1).alive && t.get(1).why.equals("a TV fechou por falta de memória") && !t.get(2).alive && t.get(2).why.contains("liberar memória") && t.get(3).alive && !t.get(3).empty, "quem fechou e por quê: " + t.get(1).why);
+        ok(Tasks.size(224040).equals("219 MB") && Tasks.size(1992294).equals("1,9 GB"), "tamanho");
+        t = Tasks.read(dump + "=PROCESSOS=\nps: erro\n=SAIDAS=\n", Arrays.asList("com.netflix.ninja", "com.disney.disneyplus"));
+        ok(t.get(1).alive && t.get(1).why.isEmpty(), "sem ps, não acusa ninguém de fechado");
         for (int n = 0; n < 40; n++) {
             Recents q = new Recents();
             for (int i = 0; i <= 150; i++) { q.hold(i / 150f); q.step(1 / 60f); q.draw(ink); }
             if (n % 4 == 0) { q.close(); int k = 0; while (!q.gone() && k++ < 300) { q.step(1 / 60f); q.draw(ink); } ok(k < 60 && !q.isOpen(), "soltou antes"); continue; }
             q.open(); for (int i = 0; i < n; i++) { q.step(1 / 60f); q.draw(ink); }
-            List<Recents.Card> c = new ArrayList<>(); int size = 1 + r.nextInt(12); for (int i = 0; i < size; i++) c.add(new Recents.Card(i, "p" + i, "App " + i, "há 3 min"));
+            List<Recents.Card> c = new ArrayList<>(); int size = 1 + r.nextInt(12); for (int i = 0; i < size; i++) { Recents.Card d = new Recents.Card(i, "p" + i, "App " + i, "há 3 min"); d.mb = r.nextInt(400); if (r.nextBoolean()) d.tag = "Fechado"; c.add(d); }
+            q.ram(r.nextInt(900), 1945);
             q.fill(c, r.nextInt(3)); int k = 0; do { q.step(1 / 60f); q.draw(ink); } while (q.busy() && k++ < 900); ok(k < 300, "assenta em " + k);
             for (int i = 0; i < 400; i++) { int z2 = r.nextInt(14); if (z2 == 0) q.move(1); if (z2 == 1) q.move(-1); if (z2 == 2 && i % 90 == 0) q.remove(q.selected()); q.step(1 / 60f); q.draw(ink); }
             q.close(); k = 0; while (!q.gone() && k++ < 300) { q.step(1 / 60f); q.draw(ink); } ok(k < 70, "fecha em " + k);
