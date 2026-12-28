@@ -5,6 +5,7 @@ import java.util.regex.*;
 
 /** Lê do Android as tarefas que ele guarda, da mais recente à mais antiga. Sem Android, para testar. */
 public final class Tasks {
+    static final String EXITS = "dumpsys activity exit-info | grep -E 'package:|reason='", FAST = "dumpsys activity recents; echo =PROCESSOS=; " + OpenApps.COMMAND;
     static final String COMMAND = "dumpsys activity recents; echo =PILHAS=; cmd activity stack list; echo =PROCESSOS=; " + OpenApps.COMMAND
             + "; echo =SAIDAS=; dumpsys activity exit-info | grep -E 'package:|reason='";
     public static final class Task {

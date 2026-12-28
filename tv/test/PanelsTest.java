@@ -52,6 +52,11 @@ public class PanelsTest {
         ok(Tasks.size(224040).equals("219 MB") && Tasks.size(1992294).equals("1,9 GB"), "tamanho");
         t = Tasks.read(dump + "=PROCESSOS=\nps: erro\n=SAIDAS=\n", Arrays.asList("com.netflix.ninja", "com.disney.disneyplus"));
         ok(t.get(1).alive && t.get(1).why.isEmpty(), "sem ps, não acusa ninguém de fechado");
+        Map<String, String> pm = Picture.choose(Arrays.asList("EN_TCL_STANDARD", "EN_TCL_VIVID", "EN_TCL_STUDIO", "EN_TCL_HDR10_STUDIO", "EN_TCL_DOLBY_VIVID", "EN_TCL_STADIUM", "EN_TCL_GAME", "EN_TCL_HDR_GAME", "EN_TCL_SMART_HDR", "EN_TCL_PERSONAL", "EN_TCL_INVALID"));
+        ok(pm.toString().equals("{Padrão=EN_TCL_STANDARD, Dinâmico=EN_TCL_VIVID, Smart HDR=EN_TCL_SMART_HDR, Filme=EN_TCL_STUDIO, Esportes=EN_TCL_STADIUM, Jogo=EN_TCL_GAME, Pessoal=EN_TCL_PERSONAL}"), "modos " + pm);
+        pm = Picture.choose(Arrays.asList("SDR_AI_ADAP", "VIVID", "STANDARD", "STADIUM", "STUDIO", "HDR10_VIVID", "DOLBY_BRIGHT"));
+        ok(pm.size() == 5 && pm.get("Smart HDR").equals("SDR_AI_ADAP") && Picture.family("STUDIO", pm).equals("Filme") && Picture.family("HDR10_VIVID", pm) == null, "modos " + pm);
+        ok(Picture.labels("x I Y: AI2.X SET valueArray = [Smart HDR, Dinâmico, Padrão, Esportes, Filme]\n").size() == 5 && Picture.labels("nada").isEmpty(), "nomes da tela");
         for (int n = 0; n < 40; n++) {
             Recents q = new Recents();
             for (int i = 0; i <= 150; i++) { q.hold(i / 150f); q.step(1 / 60f); q.draw(ink); }
@@ -61,6 +66,8 @@ public class PanelsTest {
             q.ram(r.nextInt(900), 1945); Recents.prepare(ink, c, 0xffffb21a);
             q.fill(c, r.nextInt(3)); int k = 0; do { q.step(1 / 60f); q.draw(ink); } while (q.busy() && k++ < 900); ok(k < 300, "assenta em " + k);
             for (int i = 0; i < 400; i++) { int z2 = r.nextInt(14); if (z2 == 0) q.move(1); if (z2 == 1) q.move(-1); if (z2 == 2 && i % 90 == 0) q.remove(q.selected()); q.step(1 / 60f); q.draw(ink); }
+            String was = q.selected() == null ? null : q.selected().pkg; List<Recents.Card> d2 = new ArrayList<>(); for (int i = c.size() - 1; i >= 0; i--) { Recents.Card e = new Recents.Card(i, c.get(i).pkg, "x", "y"); e.mb = 5; d2.add(e); }
+            if (size > 3 && was != null) { q.fill(d2, 0); ok(q.selected().pkg.equals(was) || size < 4, "a escolha continua ao atualizar"); for (int i = 0; i < 200; i++) { q.step(1 / 60f); q.draw(ink); } }
             q.close(); k = 0; while (!q.gone() && k++ < 300) { q.step(1 / 60f); q.draw(ink); } ok(k < 70, "fecha em " + k);
         }
         System.out.println("PanelsTest ok");

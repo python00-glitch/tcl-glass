@@ -32,6 +32,8 @@ public final class Pill {
 
     public Pill(Act act) { this.act = act; }
     public void open() { target = 1; opt = -1; if (show < .02f) fresh = true; if (sel >= items.size()) sel = 0; }
+    /** Já abre dentro das opções de um item. */
+    void enter(int id) { for (int i = 0; i < items.size(); i++) if (items.get(i).id == id && items.get(i).options != null) { sel = i; last = items.get(i); opt = Math.max(0, Math.min(last.options.size() - 1, last.chosen)); slide = opt; vsl = 0; } }
     public void close() { target = 0; }
     public boolean isOpen() { return target > 0; }
     public boolean gone() { return target == 0 && show < .01f; }
@@ -137,9 +139,9 @@ public final class Pill {
     static void glass(Ink ink, float x, float y, float w, float h, float r, float a) { glass(ink, x, y, w, h, r, a, false); }
     /** fine: todas as camadas, só para desenhar uma vez numa imagem. Em movimento, menos camadas com a mesma soma. */
     static void glass(Ink ink, float x, float y, float w, float h, float r, float a, boolean fine) {
-        for (int n = fine ? 9 : 3, i = n; i > 0; i--) { float g = i * 28.8f / n, z = 9f / n; ink.round(x - g, y - g + 9, w + g * 2, h + g * 2, r + g, Slider.alpha(0xff000000, .010f * z * a), Slider.alpha(0xff000000, .024f * z * a)); }
+        for (int n = fine ? 9 : 6, i = n; i > 0; i--) { float g = i * 28.8f / n, z = 9f / n; ink.round(x - g, y - g + 9, w + g * 2, h + g * 2, r + g, Slider.alpha(0xff000000, .010f * z * a), Slider.alpha(0xff000000, .024f * z * a)); }
         ink.round(x, y, w, h, r, Slider.alpha(0xff343944, .50f * a), Slider.alpha(0xff14161c, .64f * a));
-        edge(ink, x, y, w, h, r, a, 0xffffffff, .5f, fine ? 6 : 3);
+        edge(ink, x, y, w, h, r, a, 0xffffffff, .5f, fine ? 6 : 4);
         ink.ring(x + 4.5f, y + 4.5f, w - 9, h - 9, r - 4.5f, 1.4f, Slider.alpha(0xff9fd0ff, .26f * a), Slider.alpha(0xffffc79a, .24f * a));
         ink.ring(x + 1, y + 1, w - 2, h - 2, r - 1, 2, Slider.alpha(0xffffffff, .88f * a), Slider.alpha(0xffffffff, .34f * a));
     }
@@ -155,7 +157,7 @@ public final class Pill {
         for (int i = 4; i > 0; i--) ink.round(l - i * 2, t - i * 2 + 4, w + i * 4, h + i * 4, r + i * 2, 0, Slider.alpha(0xff000000, .07f * a));
         ink.round(l, t, w, h, r, Slider.alpha(0xffffffff, .20f * a), Slider.alpha(Slider.blend(0xffffffff, accent, .8f), (.34f + .3f * press) * a));
         ink.round(l + 2, y, w - 4, r - 2, r - 2, Slider.alpha(accent, 0), Slider.alpha(accent, .20f * a));
-        edge(ink, l, t, w, h, r, a, accent, 1.3f, 3);
+        edge(ink, l, t, w, h, r, a, accent, 1.3f, 4);
         ink.ring(l + 1, t + 1, w - 2, h - 2, r - 1, 1.9f, Slider.alpha(0xffffffff, .95f * a), Slider.alpha(Slider.blend(accent, 0xffffffff, .3f), .9f * a));
     }
 }

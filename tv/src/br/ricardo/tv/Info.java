@@ -56,7 +56,7 @@ final class Info {
             Title t = new Title();
             t.type = type; t.kind = kind; t.id = m.getInt("id");
             t.name = m.optString("title", m.optString("name", ""));
-            t.image = "https://image.tmdb.org/t/p/w780" + m.getString("backdrop_path");
+            t.image = "https://image.tmdb.org/t/p/w1280" + m.getString("backdrop_path");
             t.overview = m.optString("overview", "");
             String date = m.optString("release_date", m.optString("first_air_date", ""));
             double v = m.optDouble("vote_average", 0);

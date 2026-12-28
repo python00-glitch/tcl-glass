@@ -13,7 +13,7 @@ Uma tela inicial de vidro para TVs TCL com Android TV, leve e sem propaganda, e 
 
 ## Volume e menu rápido em vidro
 
-O volume é uma pílula de vidro no alto da tela: uma conta com o número desliza por um fio de luz, grosso e aceso atrás dela, fino à frente. O botão de 3 listras abre outra pílula, embaixo, com som, timer, entradas, Wi-Fi, apps abertos, ajustes da TCL e desligar. Os dois aparecem por cima de qualquer app. Veja em [docs/video/paineis.mp4](docs/video/paineis.mp4).
+O volume é uma pílula de vidro no alto da tela: uma conta com o número desliza por um fio de luz, grosso e aceso atrás dela, fino à frente. O botão de 3 listras abre outra pílula, embaixo, com som, modo de imagem da TV, timer, entradas, Wi-Fi, apps abertos, ajustes da TCL e desligar. Os dois aparecem por cima de qualquer app. Veja em [docs/video/paineis.mp4](docs/video/paineis.mp4).
 
 Segurar Início por 3 segundos abre os **Recentes**: os últimos apps em cartões. OK traz a mesma tarefa de volta, do ponto em que estava, e a seta para cima fecha o app. Cada cartão mostra uma miniatura de onde você parou, quanto o app ocupa e se ele já foi fechado e por quê; embaixo, a RAM livre da TV. Veja em [docs/video/recentes.mp4](docs/video/recentes.mp4).
 

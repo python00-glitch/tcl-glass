@@ -168,11 +168,25 @@ public final class MainActivity extends Activity {
         if ("abertos".equals(go)) { closeAll(); openApps(); }     // veio do menu rápido
         go = null;
         glass();
+        handler.removeCallbacks(quiet);
+        handler.postDelayed(quiet, 20_000);
         dream(prefs.getBoolean("dream", true), false);
         if (prefs.getBoolean("wemo", false)) wemo(null);         // confere se o comando local segue de pé
     }
 
     private String go;
+    /** Recém-instalado, o Android interpreta o app aos poucos, o que é lento numa TV. Uma vez por versão, pede para compilar tudo. */
+    private void compile() {
+        final String now = Home.version(this);
+        if (now.equals(prefs.getString("compilado", ""))) return;
+        new Thread() {
+            @Override public void run() {
+                Home h = new Home(MainActivity.this, 1500);
+                try { if (h.shell("dumpsys package " + getPackageName() + " | grep status=").contains("status=speed]") || h.shell("cmd package compile -m speed -f " + getPackageName()).contains("Success")) prefs.edit().putString("compilado", now).apply(); } catch (Exception ignored) { }
+                h.close();
+            }
+        }.start();
+    }
     /** Parar o app à força desliga o serviço dos painéis; aqui ele volta, se a pessoa não o desligou. */
     private void glass() {
         final boolean want = prefs.getBoolean("glass", true);
@@ -304,6 +318,7 @@ public final class MainActivity extends Activity {
         view.show(new Scene(view.screen, apps, tools), flat(), nav.col(CARDS));
         titles();
     }
+    private final Runnable quiet = new Runnable() { @Override public void run() { if (front) compile(); } };
     private String built = "";               // o que a tela mostra agora, para não refazer à toa
     private float[] rowOne, rowTwo;
     private void navigate() {
@@ -507,8 +522,8 @@ public final class MainActivity extends Activity {
                 }
             }
             Bitmap b = BitmapFactory.decodeFile(f.getPath());
-            if (b == null || b.getWidth() <= 576) return b;
-            Bitmap small = Bitmap.createScaledBitmap(b, 576, Math.max(1, b.getHeight() * 576 / b.getWidth()), true);   // o maior tamanho em que o cartão aparece
+            if (b == null || b.getWidth() <= 704) return b;
+            Bitmap small = Bitmap.createScaledBitmap(b, 704, Math.max(1, b.getHeight() * 704 / b.getWidth()), true);   // o tamanho do cartão na tela, a partir de um original maior
             b.recycle();
             return small;
         } catch (Exception e) {

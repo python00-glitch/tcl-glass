@@ -10,13 +10,12 @@ public final class Recents {
     public static final float W = 1600, H = 530;
     private static final float BOTTOM = 466, BEAD = 106, TALL = 362, STEP = 316, CW = 292, CH = 164, SIDE = 40;
     public static final class Card {
-        final int task; final String pkg, name, note;
+        final int task; public final String pkg; final String name, note;
         /** Rótulo no cartão quando o app já não está aberto; e quanto ele ocupa, em MB. */
         public String tag = ""; public float mb;
-        private final String face = "cartao:" + ++made;
-        private static int made;
+        public String face;
         float on, v, x = Float.NaN, vx, in;
-        public Card(int task, String pkg, String name, String note) { this.task = task; this.pkg = pkg; this.name = name; this.note = note; }
+        public Card(int task, String pkg, String name, String note) { this.task = task; this.pkg = pkg; this.name = name; this.note = note; face = "cartao:" + pkg; }
     }
     public int accent = 0xffffb21a;
     private float free, total, used, mine;                // MB
@@ -33,16 +32,27 @@ public final class Recents {
 
     /** Segurando: 0..1 do tempo. */
     public void hold(float t) { if (!open) { holding = true; hold = Math.max(0, Math.min(1, t)); target = 1; } }
-    public void open() { open = true; holding = false; hold = 1; target = 1; }
+    public void open() { if (!isOpen()) moved = false; open = true; holding = false; hold = 1; target = 1; }
+    /** Mostra a lista. Se já havia uma, os cartões seguem de onde estavam e a escolha da pessoa continua. */
     public void fill(List<Card> list, int start) {
+        boolean first = cards.isEmpty();
+        String chosen = first || !moved ? null : cards.get(sel).pkg;
+        int at = Math.max(0, Math.min(list.size() - 1, start));
+        for (int i = 0; i < list.size(); i++) {
+            Card n = list.get(i);
+            if (n.pkg.equals(chosen)) at = i;
+            if (first) { n.x = i; n.on = i == at ? 1 : 0; n.v = n.vx = n.in = 0; }
+            else for (Card o : cards) if (o != n && o.pkg.equals(n.pkg)) { n.x = o.x; n.vx = o.vx; n.on = o.on; n.v = o.v; n.in = o.in; }
+        }
         cards.clear(); cards.addAll(list);
-        sel = Math.max(0, Math.min(list.size() - 1, start));
-        off = scroll(); vo = 0;
+        sel = at;
+        if (first) { off = scroll(); vo = 0; moved = false; }
     }
+    private boolean moved;
     public void close() { target = 0; holding = false; }
     public boolean isOpen() { return open && target > 0; }
     public boolean gone() { if (target == 0 && show < .01f) { open = false; hold = 0; grow = 0; vg = 0; cards.clear(); return true; } return false; }
-    public boolean move(int d) { int n = Math.max(0, Math.min(cards.size() - 1, sel + d)); if (n == sel) return false; sel = n; return true; }
+    public boolean move(int d) { int n = Math.max(0, Math.min(cards.size() - 1, sel + d)); if (n == sel) return false; sel = n; moved = true; return true; }
     public Card selected() { return cards.isEmpty() ? null : cards.get(sel); }
     public void press() { press = 1; }
     public void remove(Card c) { if (cards.remove(c)) sel = Math.max(0, Math.min(sel, cards.size() - 1)); }
@@ -98,17 +108,17 @@ public final class Recents {
         float full = open && !cards.isEmpty() && target > 0 ? 1 : 0;
         for (float left = Math.min(dt, .05f); left > 0; left -= 1 / 240f) {
             float h = Math.min(left, 1 / 240f);
-            vs += ((target - show) * 170 - vs * 26.1f) * h; show += vs * h;
-            vg += ((full - grow) * 130 - vg * 22.8f) * h; grow += vg * h;
-            vo += ((scroll() - off) * 160 - vo * 25.3f) * h; off += vo * h;
+            vs += ((target - show) * 300 - vs * 34.6f) * h; show += vs * h;
+            vg += ((full - grow) * 300 - vg * 34.6f) * h; grow += vg * h;
+            vo += ((scroll() - off) * 380 - vo * 39f) * h; off += vo * h;
             for (int i = 0; i < cards.size(); i++) {
                 Card c = cards.get(i);
                 if (Float.isNaN(c.x)) c.x = i;
-                c.v += (((i == sel ? 1 : 0) - c.on) * 210 - c.v * 29) * h; c.on += c.v * h;
-                c.vx += ((i - c.x) * 160 - c.vx * 25.3f) * h; c.x += c.vx * h;
+                c.v += (((i == sel ? 1 : 0) - c.on) * 460 - c.v * 42.9f) * h; c.on += c.v * h;
+                c.vx += ((i - c.x) * 380 - c.vx * 39f) * h; c.x += c.vx * h;
             }
         }
-        for (int i = 0; i < cards.size(); i++) if (grow > .3f) cards.get(i).in += (1 - cards.get(i).in) * Math.min(1, dt * (11 - Math.min(5, i)));
+        for (int i = 0; i < cards.size(); i++) if (grow > .3f) cards.get(i).in += (1 - cards.get(i).in) * Math.min(1, dt * 18);
         Card now = selected();
         used += (total - free - used) * Math.min(1, dt * 9);
         mine += ((now == null ? 0 : now.mb) - mine) * Math.min(1, dt * 11);
