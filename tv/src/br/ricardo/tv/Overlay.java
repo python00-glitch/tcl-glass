@@ -15,6 +15,7 @@ import android.util.Log;
 import android.view.*;
 import android.view.accessibility.AccessibilityEvent;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Volume e menu rápido por cima de qualquer app. Recebe a tecla do controle antes do app; do celular, a ordem chega por
@@ -46,6 +47,10 @@ public final class Overlay extends AccessibilityService {
         audio = (AudioManager) getSystemService(AUDIO_SERVICE);
         own = getSharedPreferences("pilula", MODE_PRIVATE);
         brush = new Brush(this);
+        Point size = new Point();
+        windows.getDefaultDisplay().getRealSize(size);
+        brush.k = size.x / 1600f;
+        new Thread() { @Override public void run() { Slider.prepare(brush); } }.start();
         slideSheet = new Sheet(SLIDE);
         pillSheet = new Sheet(MENU);
         recentSheet = new Sheet(RECENT_ROW);
@@ -54,6 +59,8 @@ public final class Overlay extends AccessibilityService {
         IntentFilter f = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
         f.addAction(Intent.ACTION_SCREEN_OFF);
         registerReceiver(system, f);
+        remote = new Remote(this, direct);
+        remote.start(taken());
         Log.i("TclGlass", "painéis de vidro prontos, botão " + quick());
     }
     /** Só chega a troca de janela, com o nome do app: é como sei de quem é a miniatura. */
@@ -63,19 +70,80 @@ public final class Overlay extends AccessibilityService {
         if (pkg.contains("inputmethod")) return;                                                      // o teclado abre por cima do app
         if (pkg.equals(getPackageName()) && !String.valueOf(e.getClassName()).startsWith(getPackageName())) return;      // nossos painéis também
         front = pkg;
+        teach();
     }
     @Override public void onInterrupt() { }
     @Override public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        if (remote != null) remote.stop();
         if (own != null) { unregisterReceiver(orders); unregisterReceiver(system); slideSheet.drop(); pillSheet.drop(); recentSheet.drop(); }
         super.onDestroy();
     }
 
+    // ---- Controle da TV, antes da TCL ----
+    private static final int UP = 115, DOWN = 114, MUTE = 113, MENU_KEY = 139;      // códigos do próprio controle
+    private Remote remote;
+    private int held;
+    private int scan() { return own.getInt("scan", MENU_KEY); }
+    private String taken() { return scan() + (passing || audio.isVolumeFixed() ? "" : " " + UP + " " + DOWN + " " + MUTE); }
+    private static int android(int scan) { return scan == UP ? KeyEvent.KEYCODE_VOLUME_UP : scan == DOWN ? KeyEvent.KEYCODE_VOLUME_DOWN : KeyEvent.KEYCODE_VOLUME_MUTE; }
+    private final Remote.Keys direct = new Remote.Keys() {
+        @Override public void key(final int code, final boolean down) {
+            handler.post(new Runnable() {
+                @Override public void run() {
+                    try {
+                        if (code == scan()) { if (down) toggle(); return; }
+                        held = down ? code : 0;
+                        handler.removeCallbacks(again);
+                        if (!down) return;
+                        volume(android(code), false);
+                        if (code != MUTE) handler.postDelayed(again, 400);
+                    } catch (Throwable t) { Log.w("TclGlass", "controle", t); }
+                }
+            });
+        }
+        @Override public void learned(final int code) {
+            handler.post(new Runnable() {
+                @Override public void run() {
+                    learning = false;
+                    own.edit().putInt("scan", code).apply();
+                    remote.take(taken());
+                    Log.i("TclGlass", "botão do menu rápido: " + code);
+                    note("Pronto, aprendi esse botão", Icons.TUNE, 2200);
+                }
+            });
+        }
+        @Override public void state(final String s) {
+            handler.post(new Runnable() { @Override public void run() { own.edit().putString("controle", s).commit(); remote.take(taken()); teach(); } });
+        }
+    };
+    /** Botão segurado: o volume continua andando. */
+    private final Runnable again = new Runnable() {
+        @Override public void run() { if (held != UP && held != DOWN || !remote.on()) return; volume(android(held), false); handler.postDelayed(this, 80); }
+    };
+    /** Cada controle usa um código no botão de 3 listras. Na primeira vez, com a tela inicial aberta, pede para apertar. */
+    private void teach() {
+        if (own.contains("scan") || own.getInt("aulas", 0) >= 3 || !remote.on() || !getPackageName().equals(front)) return;
+        handler.removeCallbacks(lesson);
+        handler.postDelayed(lesson, 6000);
+    }
+    private final Runnable lesson = new Runnable() {
+        @Override public void run() {
+            if (own.contains("scan") || !remote.on() || !getPackageName().equals(front) || pill.isOpen() || recents.isOpen()) return;
+            own.edit().putInt("aulas", own.getInt("aulas", 0) + 1).apply();
+            learn();
+        }
+    };
+
     private int quick() { return own.getInt("botao", KeyEvent.KEYCODE_MENU); }
+    private long toggled;
     private final BroadcastReceiver orders = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             int k = i.getIntExtra("key", PING);
             boolean ok = true;
+            long now = SystemClock.uptimeMillis();
+            if ((k == OPEN || k == RECENTS) && now - toggled < 350) return;
+            if (k == OPEN || k == RECENTS) toggled = now;
             try {
                 if (k == OPEN) toggle();
                 else if (k == LEARN) learn();
@@ -84,7 +152,7 @@ public final class Overlay extends AccessibilityService {
                 else if (k == HOME_UP) ok = home(false, 0);
                 else if (k > 0) ok = volume(k, true);
             } catch (Throwable e) { ok = false; Log.w("TclGlass", "painel", e); }
-            if (isOrderedBroadcast()) setResultCode(ok ? MINE : 0);
+            if (isOrderedBroadcast()) setResultCode(k == PING && passing ? MINE + 1 : ok ? MINE : 0);
         }
     };
     private final BroadcastReceiver system = new BroadcastReceiver() {
@@ -184,7 +252,8 @@ public final class Overlay extends AccessibilityService {
     };
 
     // ---- Recentes ----
-    private List<Tasks.Task> found;
+    private List<Recents.Card> found;
+    private int first;
     private boolean loading;
     private void openRecents() {
         close();
@@ -216,6 +285,8 @@ public final class Overlay extends AccessibilityService {
     private void load() {
         loading = true;
         found = null;
+        final int light = accent();
+        if (!recents.isOpen()) brush.forget("cartao:");
         new Thread() {
             @Override public void run() {
                 List<Tasks.Task> got = null;
@@ -223,12 +294,26 @@ public final class Overlay extends AccessibilityService {
                 Home h = new Home(Overlay.this, 1500);
                 try { got = Tasks.read(h.shell(Tasks.COMMAND), can.keySet()); } catch (Exception e) { Log.w("TclGlass", "recentes", e); }
                 h.close();
-                if (got != null) for (Tasks.Task t : got) brush.picture(t.pkg, can.get(t.pkg));
-                final List<Tasks.Task> list = got;
+                List<Recents.Card> cards = null;
+                if (got != null) {
+                    cards = new ArrayList<>();
+                    for (Tasks.Task t : got) {
+                        brush.picture(t.pkg, can.get(t.pkg));
+                        String note = Tasks.ago(t) + (!t.alive ? ", " + t.why : (t.memory > 0 ? ", usando " + Tasks.size(t.memory) : "") + (t.empty ? ", abre do início" : "") + (OpenApps.closable(t.pkg) ? ". Para cima, fecha" : ""));
+                        Recents.Card c = new Recents.Card(t.id, t.pkg, can.get(t.pkg).loadLabel(getPackageManager()).toString(), note);
+                        if (!t.alive) c.tag = "Fechado";
+                        c.mb = t.alive ? t.memory / 1024f : 0;
+                        cards.add(c);
+                    }
+                    Recents.prepare(brush, cards, light);
+                }
+                final int start = got == null ? 0 : Tasks.start(got);
+                final List<Recents.Card> list = cards;
                 handler.post(new Runnable() {
                     @Override public void run() {
                         loading = false;
                         apps = can;
+                        first = start;
                         found = recents.isOpen() || homeDown ? list : null;      // soltou antes: a lista já não vale
                         if (!recents.isOpen()) return;
                         if (list == null) { closeRecents(); note("Ligue a Depuração USB para ver os recentes", Icons.RECENT, 4000); }
@@ -239,20 +324,12 @@ public final class Overlay extends AccessibilityService {
         }.start();
     }
     private void put() {
-        List<Tasks.Task> list = found;
+        List<Recents.Card> list = found;
         found = null;
         if (list == null) return;
         if (list.isEmpty()) { closeRecents(); note("Nenhum app recente", Icons.RECENT, 2500); return; }
-        List<Recents.Card> cards = new ArrayList<>();
-        for (Tasks.Task t : list) {
-            String note = Tasks.ago(t) + (!t.alive ? ", " + t.why : (t.memory > 0 ? ", usando " + Tasks.size(t.memory) : "") + (t.empty ? ", abre do início" : "") + (OpenApps.closable(t.pkg) ? ". Para cima, fecha" : ""));
-            Recents.Card c = new Recents.Card(t.id, t.pkg, apps.get(t.pkg).loadLabel(getPackageManager()).toString(), note);
-            if (!t.alive) c.tag = "Fechado";
-            c.mb = t.alive ? t.memory / 1024f : 0;
-            cards.add(c);
-        }
         ram();
-        recents.fill(cards, Tasks.start(list));
+        recents.fill(list, first);
         recentSheet.wake();
     }
     private void ram() {
@@ -312,7 +389,8 @@ public final class Overlay extends AccessibilityService {
         if (moved) stuck = 0;
         else if (++stuck >= 2) {
             passing = true;
-            handler.postDelayed(new Runnable() { @Override public void run() { passing = false; stuck = 0; } }, 10 * 60_000);
+            handler.postDelayed(new Runnable() { @Override public void run() { passing = false; stuck = 0; remote.take(taken()); } }, 10 * 60_000);
+            remote.take(taken());
             slider.hide();
             Log.i("TclGlass", "volume não obedece aqui; fica com a TV");
             return false;
@@ -347,7 +425,7 @@ public final class Overlay extends AccessibilityService {
     }
     private final Runnable idle = new Runnable() {
         @Override public void run() {
-            if (learning) { learning = false; note("Esse botão a TV não deixa trocar", Icons.TUNE, 3500); }
+            if (learning) { learning = false; remote.say("n"); note("Nenhum botão novo foi apertado", Icons.TUNE, 3500); }
             else close();
         }
     };
@@ -359,7 +437,7 @@ public final class Overlay extends AccessibilityService {
     }
     private void note(String text, float[][] icon, long stay) { only(NOTE, text, icon); present(stay); }
     private void only(int id, String text, float[][] icon) { pill.items.clear(); pill.items.add(new Pill.Item(id, text, icon)); pill.sel = 0; }
-    private void learn() { learning = true; only(NOTE, "Aperte agora o botão de 3 listras no controle da TV", Icons.TUNE); present(15_000); }
+    private void learn() { learning = true; if (remote.on()) remote.say("l"); only(NOTE, "Aperte agora o botão de 3 listras no controle da TV", Icons.TUNE); present(15_000); }
 
     private void fill() {
         pill.items.clear();
@@ -413,6 +491,7 @@ public final class Overlay extends AccessibilityService {
     }
     /** O menu original: a mesma tecla, mandada pela depuração, não passa por aqui e chega à TCL. */
     private void original() {
+        if (remote.on()) { remote.say("p " + scan()); return; }
         final int code = quick();
         new Thread() {
             @Override public void run() {
@@ -546,12 +625,14 @@ public final class Overlay extends AccessibilityService {
         private final Context ctx;
         private Canvas c;
         float k = 1;
-        Brush(Context c) { ctx = c; p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND); flat.setColor(Color.WHITE); }
+        Brush(Context c) { this(c, new ConcurrentHashMap<String, Bitmap>()); }
+        private Brush(Context c, Map<String, Bitmap> shared) { ctx = c; pictures = shared; p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND); flat.setColor(Color.WHITE); }
         void on(Canvas c) { this.c = c; c.scale(k, k); }
 
         // ---- Capas dos apps ----
         private static final int PW = 438, PH = 246;
-        private final Map<String, BitmapShader> pictures = Collections.synchronizedMap(new HashMap<String, BitmapShader>());
+        private final Map<String, Bitmap> pictures;                                       // dividido entre a tela e quem prepara
+        private final Map<String, BitmapShader> shaders = new HashMap<>();               // só deste pincel
         private final Matrix place = new Matrix();
         /** Guarda a miniatura mais nova de cada app; null apaga. No máximo oito, as mais recentes. */
         private final LinkedHashMap<String, Boolean> peeks = new LinkedHashMap<>();
@@ -559,11 +640,9 @@ public final class Overlay extends AccessibilityService {
             peeks.remove(pkg);
             if (b == null) { pictures.remove("tela:" + pkg); return; }
             peeks.put(pkg, true);
-            pictures.put("tela:" + pkg, new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
-            sizes.put("tela:" + pkg, new int[]{b.getWidth(), b.getHeight()});
+            pictures.put("tela:" + pkg, b);
             if (peeks.size() > 8) { String old = peeks.keySet().iterator().next(); peeks.remove(old); pictures.remove("tela:" + old); }
         }
-        private final Map<String, int[]> sizes = Collections.synchronizedMap(new HashMap<String, int[]>());
         /** Fora da linha da tela: o banner de TV do app ou, sem ele, o ícone no centro. */
         void picture(String pkg, ResolveInfo i) {
             if (i == null || pictures.containsKey(pkg)) return;
@@ -575,8 +654,7 @@ public final class Overlay extends AccessibilityService {
                 Bitmap ib = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888);
                 small.setBounds(0, 0, 72, 72);
                 small.draw(new Canvas(ib));
-                pictures.put("icone:" + pkg, new BitmapShader(ib, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
-                sizes.put("icone:" + pkg, new int[]{72, 72});
+                pictures.put("icone:" + pkg, ib);
                 if (!wide) d = i.loadIcon(pm);
                 Bitmap b = Bitmap.createBitmap(PW, PH, Bitmap.Config.ARGB_8888);
                 Canvas c = new Canvas(b);
@@ -587,24 +665,46 @@ public final class Overlay extends AccessibilityService {
                 } else d.setBounds(PW / 2 - 66, PH / 2 - 66, PW / 2 + 66, PH / 2 + 66);
                 d.draw(c);
                 b.prepareToDraw();
-                pictures.put(pkg, new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+                pictures.put(pkg, b);
             } catch (Throwable e) { Log.w("TclGlass", "capa de " + pkg, e); }      // fica o nome escrito
         }
         @Override public boolean image(String key, float x, float y, float w, float h, float r, float alpha) {
-            BitmapShader s = pictures.get(key);
-            if (s == null) return false;
-            int[] z = sizes.get(key);
-            place.setScale(w / (z == null ? PW : z[0]), h / (z == null ? PH : z[1]));
-            place.postTranslate(x, y);
-            s.setLocalMatrix(place);
+            Bitmap b = pictures.get(key);
+            if (b == null) return false;
             p.setStyle(Paint.Style.FILL);
-            p.setColor(Slider.alpha(0, alpha));
-            p.setShader(s);
             p.setFilterBitmap(true);
             box.set(x, y, x + w, y + h);
+            if (r <= 0) {
+                p.setShader(null);
+                p.setColor(Slider.alpha(0, alpha));
+                c.drawBitmap(b, null, box, p);
+                return true;
+            }
+            BitmapShader s = shaders.get(key);
+            if (s == null || used.get(key) != b) { shaders.put(key, s = new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)); used.put(key, b); }
+            place.setScale(w / b.getWidth(), h / b.getHeight());
+            place.postTranslate(x, y);
+            s.setLocalMatrix(place);
+            p.setColor(Slider.alpha(0, alpha));
+            p.setShader(s);
             c.drawRoundRect(box, r, r, p);
             return true;
         }
+
+        private final Map<String, Bitmap> used = new HashMap<>();
+        @Override public void prepare(String key, float w, float h, Painter what) {
+            if (pictures.containsKey(key)) return;
+            try {
+                Bitmap b = Bitmap.createBitmap(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)), Bitmap.Config.ARGB_8888);
+                Brush own = new Brush(ctx, pictures);      // outro pincel: a tela usa o dela ao mesmo tempo
+                own.k = k;
+                own.on(new Canvas(b));
+                what.paint(own);
+                b.prepareToDraw();
+                pictures.put(key, b);
+            } catch (Throwable e) { Log.w("TclGlass", "preparo de " + key, e); }      // segue desenhando na hora
+        }
+        void forget(String start) { for (String q : pictures.keySet()) if (q.startsWith(start)) { pictures.remove(q); } }
 
         private void paint(float y, float h, int a, int b) {
             if (a == b) { p.setShader(null); p.setColor(a); }

@@ -70,7 +70,9 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private Bitmap logo;
     volatile boolean asleep;                 // só o mar de pontos na tela
     private int rest;                        // quadros desde que tudo parou
-    private final Runnable next = new Runnable() { @Override public void run() { requestRender(); } };
+    private volatile boolean still;           // um painel de vidro está por cima: a placa fica toda para ele
+    private final Runnable next = new Runnable() { @Override public void run() { if (!still) requestRender(); } };
+    void still(boolean on) { if (still == on) return; still = on; if (!on) onGl(new Runnable() { @Override public void run() { } }); }
     private FloatBuffer quad;
 
     GlassView(Context ctx, int renderWidth, float hz, Runnable tooSlow) {
@@ -92,7 +94,7 @@ final class GlassView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     private void onGl(final Runnable r) {
         jobs.add(r);
-        requestRender();
+        if (!still) requestRender();
     }
     /**
      * Pedidos da tela, feitos no começo do quadro seguinte. Não pode ser queueEvent: ao voltar de um app ele roda antes de

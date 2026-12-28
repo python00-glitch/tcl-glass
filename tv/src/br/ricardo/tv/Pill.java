@@ -134,18 +134,20 @@ public final class Pill {
     }
 
     /** Corpo de vidro: fumê fino, borda grossa que concentra a luz e um fio de cor onde ela se separa. */
-    static void glass(Ink ink, float x, float y, float w, float h, float r, float a) {
-        for (int i = 9; i > 0; i--) { float g = i * 3.2f; ink.round(x - g, y - g + 9, w + g * 2, h + g * 2, r + g, Slider.alpha(0xff000000, .010f * a), Slider.alpha(0xff000000, .024f * a)); }
+    static void glass(Ink ink, float x, float y, float w, float h, float r, float a) { glass(ink, x, y, w, h, r, a, false); }
+    /** fine: todas as camadas, só para desenhar uma vez numa imagem. Em movimento, menos camadas com a mesma soma. */
+    static void glass(Ink ink, float x, float y, float w, float h, float r, float a, boolean fine) {
+        for (int n = fine ? 9 : 3, i = n; i > 0; i--) { float g = i * 28.8f / n, z = 9f / n; ink.round(x - g, y - g + 9, w + g * 2, h + g * 2, r + g, Slider.alpha(0xff000000, .010f * z * a), Slider.alpha(0xff000000, .024f * z * a)); }
         ink.round(x, y, w, h, r, Slider.alpha(0xff343944, .50f * a), Slider.alpha(0xff14161c, .64f * a));
-        edge(ink, x, y, w, h, r, a, 0xffffffff, .5f);
+        edge(ink, x, y, w, h, r, a, 0xffffffff, .5f, fine ? 6 : 3);
         ink.ring(x + 4.5f, y + 4.5f, w - 9, h - 9, r - 4.5f, 1.4f, Slider.alpha(0xff9fd0ff, .26f * a), Slider.alpha(0xffffc79a, .24f * a));
         ink.ring(x + 1, y + 1, w - 2, h - 2, r - 1, 2, Slider.alpha(0xffffffff, .88f * a), Slider.alpha(0xffffffff, .34f * a));
     }
     /** A luz se acumula perto da borda, como na beira de uma lente. */
-    private static void edge(Ink ink, float x, float y, float w, float h, float r, float a, int bottom, float power) {
-        for (int i = 0; i < 6; i++) {
-            float g = 2 + i * 2.4f, k = (1 - i / 6f) * (1 - i / 6f) * power * a;
-            ink.ring(x + g, y + g, w - g * 2, h - g * 2, r - g, 2.6f, Slider.alpha(0xffffffff, .34f * k), Slider.alpha(bottom, .30f * k));
+    private static void edge(Ink ink, float x, float y, float w, float h, float r, float a, int bottom, float power, int n) {
+        for (int i = 0; i < n; i++) {
+            float g = 2 + (i * 6f / n + (6f / n - 1) / 2) * 2.4f, k = (1 - i / (float) n) * (1 - i / (float) n) * power * a;
+            ink.ring(x + g, y + g, w - g * 2, h - g * 2, r - g, 2.6f * 6 / n, Slider.alpha(0xffffffff, .34f * k), Slider.alpha(bottom, .30f * k));
         }
     }
     private void bubble(Ink ink, float x, float y, float w, float h, float a) {
@@ -153,7 +155,7 @@ public final class Pill {
         for (int i = 4; i > 0; i--) ink.round(l - i * 2, t - i * 2 + 4, w + i * 4, h + i * 4, r + i * 2, 0, Slider.alpha(0xff000000, .07f * a));
         ink.round(l, t, w, h, r, Slider.alpha(0xffffffff, .20f * a), Slider.alpha(Slider.blend(0xffffffff, accent, .8f), (.34f + .3f * press) * a));
         ink.round(l + 2, y, w - 4, r - 2, r - 2, Slider.alpha(accent, 0), Slider.alpha(accent, .20f * a));
-        edge(ink, l, t, w, h, r, a, accent, 1.3f);
+        edge(ink, l, t, w, h, r, a, accent, 1.3f, 3);
         ink.ring(l + 1, t + 1, w - 2, h - 2, r - 1, 1.9f, Slider.alpha(0xffffffff, .95f * a), Slider.alpha(Slider.blend(accent, 0xffffffff, .3f), .9f * a));
     }
 }

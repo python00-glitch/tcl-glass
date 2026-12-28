@@ -6,6 +6,7 @@ public class PanelsTest {
         public void round(float x, float y, float w, float h, float r, int a, int b) { fin(x, y, w, h, r); } public void ring(float x, float y, float w, float h, float r, float s, int a, int b) { fin(x, y, w, h, r); }
         public void ball(float x, float y, float r, float cx, float cy, int a, int b) { fin(x, y, r, cx, cy); } public void text(String s, float x, float y, float z, int w, int c) { fin(x, y, z); }
         public float measure(String s, float z, int w) { return s.length() * z * .5f; } public void lines(float[][] s, float x, float y, float k, float w, int c) { fin(x, y, k); }
+        public void prepare(String k, float w, float h, Painter q) { fin(w, h); q.paint(this); }
         public boolean image(String k, float x, float y, float w, float h, float r, float a) { fin(x, y, w, h, r, a); return false; }
         void fin(float... v) { calls++; for (float f : v) ok(!Float.isNaN(f) && Math.abs(f) < 5000, "medida " + f); } }
     public static void main(String[] z) {
@@ -57,7 +58,7 @@ public class PanelsTest {
             if (n % 4 == 0) { q.close(); int k = 0; while (!q.gone() && k++ < 300) { q.step(1 / 60f); q.draw(ink); } ok(k < 60 && !q.isOpen(), "soltou antes"); continue; }
             q.open(); for (int i = 0; i < n; i++) { q.step(1 / 60f); q.draw(ink); }
             List<Recents.Card> c = new ArrayList<>(); int size = 1 + r.nextInt(12); for (int i = 0; i < size; i++) { Recents.Card d = new Recents.Card(i, "p" + i, "App " + i, "há 3 min"); d.mb = r.nextInt(400); if (r.nextBoolean()) d.tag = "Fechado"; c.add(d); }
-            q.ram(r.nextInt(900), 1945);
+            q.ram(r.nextInt(900), 1945); Recents.prepare(ink, c, 0xffffb21a);
             q.fill(c, r.nextInt(3)); int k = 0; do { q.step(1 / 60f); q.draw(ink); } while (q.busy() && k++ < 900); ok(k < 300, "assenta em " + k);
             for (int i = 0; i < 400; i++) { int z2 = r.nextInt(14); if (z2 == 0) q.move(1); if (z2 == 1) q.move(-1); if (z2 == 2 && i % 90 == 0) q.remove(q.selected()); q.step(1 / 60f); q.draw(ink); }
             q.close(); k = 0; while (!q.gone() && k++ < 300) { q.step(1 / 60f); q.draw(ink); } ok(k < 70, "fecha em " + k);

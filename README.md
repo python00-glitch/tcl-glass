@@ -17,6 +17,8 @@ O volume é uma pílula de vidro no alto da tela: uma conta com o número desliz
 
 Segurar Início por 3 segundos abre os **Recentes**: os últimos apps em cartões. OK traz a mesma tarefa de volta, do ponto em que estava, e a seta para cima fecha o app. Cada cartão mostra uma miniatura de onde você parou, quanto o app ocupa e se ele já foi fechado e por quê; embaixo, a RAM livre da TV. Veja em [docs/video/recentes.mp4](docs/video/recentes.mp4).
 
+O volume e o botão de 3 listras são pegos na entrada do controle por um programa pequeno em C ([tv/native/controle.c](tv/native/controle.c)), antes do software da TCL. Se ele parar, o controle original volta na mesma hora.
+
 O mar de pontos também vira o descanso de tela da TV inteira, no lugar das fotos do Google.
 
 Os painéis usam um serviço de acessibilidade que recebe as teclas e, ao apertar Início, tira uma miniatura da tela. Ela fica só na memória da TV e pode ser desligada nos Ajustes. Para voltar aos painéis originais, vá em Ajustes, Volume e menu rápido.

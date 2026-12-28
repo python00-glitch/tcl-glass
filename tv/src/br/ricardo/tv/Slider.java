@@ -48,12 +48,18 @@ public final class Slider {
         kick *= (float) Math.exp(-dt * 4);
     }
 
+    static final float PAD = 44;
+    /** Deixa o vidro pronto em imagem. */
+    public static void prepare(Ink ink) {
+        ink.prepare("volume", WIDE + PAD * 2, HALF * 2 + PAD * 2, new Ink.Painter() { @Override public void paint(Ink i) { Pill.glass(i, PAD, PAD, WIDE, HALF * 2, HALF, 1, true); } });
+    }
+
     public void draw(Ink ink) {
         float s = Math.max(0, Math.min(1, show));
         if (s < .01f) return;
         // a pílula desce do alto já se abrindo
         float grow = Math.max(0, Math.min(1, (s - .25f) / .75f)), y0 = Y - (1 - s) * 150, w = HALF * 2 + (WIDE - HALF * 2) * grow, x0 = W / 2 - w / 2;
-        Pill.glass(ink, x0, y0 - HALF, w, HALF * 2, HALF, s);
+        if (grow < .998f || !ink.image("volume", LEFT - PAD, y0 - HALF - PAD, WIDE + PAD * 2, HALF * 2 + PAD * 2, 0, s)) Pill.glass(ink, x0, y0 - HALF, w, HALF * 2, HALF, s);
 
         float a = s * Math.max(0, Math.min(1, (grow - .1f) / .5f));
         float bx = W / 2 + (FROM + p * (TO - FROM) - W / 2) * grow, half = 3 + 8.5f * p * (1 - still * .6f);

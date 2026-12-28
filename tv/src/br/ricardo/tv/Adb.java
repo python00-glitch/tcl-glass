@@ -260,6 +260,36 @@ final class Adb implements Closeable {
         }
     }
 
+    // ---- Conversa contínua: o programa da TV lê as ordens enquanto a conexão existir ----
+    interface Lines { void line(String l); }
+    private volatile int remote;
+    private final java.util.concurrent.Semaphore ready = new java.util.concurrent.Semaphore(0);
+
+    /** Roda o comando e entrega cada linha dele; só volta quando ele termina. Sem notícia por 7 s, a TV sumiu. */
+    void talk(String command, Lines out) throws IOException {
+        socket.setSoTimeout(7000);
+        int local = nextLocalId++;
+        send(OPEN, local, 0, ("shell:" + command + "\0").getBytes(StandardCharsets.UTF_8));
+        StringBuilder line = new StringBuilder();
+        while (true) {
+            Message m = read();
+            if (m.arg1 != local) continue;
+            if (m.command == OKAY) { remote = m.arg0; ready.release(); }
+            else if (m.command == WRTE) {
+                send(OKAY, local, m.arg0, null);
+                for (char ch : new String(m.data, StandardCharsets.UTF_8).toCharArray())
+                    if (ch != '\n') line.append(ch); else { out.line(line.toString().trim()); line.setLength(0); }
+            } else if (m.command == CLSE) throw new IOException("a TV encerrou");
+        }
+    }
+    /** Manda uma linha; espera a TV ter recebido a anterior. */
+    void say(String line) throws IOException {
+        try {
+            if (!ready.tryAcquire(3, java.util.concurrent.TimeUnit.SECONDS)) throw new IOException("a TV não respondeu");
+        } catch (InterruptedException e) { throw new IOException("interrompido"); }
+        send(WRTE, nextLocalId - 1, remote, (line + "\n").getBytes(StandardCharsets.UTF_8));
+    }
+
     @Override public void close() {
         try { socket.close(); } catch (IOException ignored) {}
     }
@@ -282,7 +312,7 @@ final class Adb implements Closeable {
         return m;
     }
 
-    private void send(int command, int arg0, int arg1, byte[] data) throws IOException {
+    private synchronized void send(int command, int arg0, int arg1, byte[] data) throws IOException {
         int length = data == null ? 0 : data.length;
         int sum = 0;
         if (data != null) for (byte x : data) sum += x & 0xff;

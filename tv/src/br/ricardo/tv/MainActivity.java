@@ -182,6 +182,8 @@ public final class MainActivity extends Activity {
         }.start();
     }
 
+    @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (view != null) view.still(!has && front); }
+
     @Override protected void onPause() {
         front = false;
         Home.front(this, false);
@@ -983,7 +985,8 @@ public final class MainActivity extends Activity {
         final boolean on = prefs.getBoolean("glass", true);
         Panel p = new Panel("Volume");
         p.about = "Pílulas de vidro no volume e no botão de 3 listras. Segurar Início por 3 segundos mostra os recentes";
-        p.more = "Funcionam por cima de qualquer app. Desligados, voltam os painéis da TCL.";
+        String remote = getSharedPreferences("pilula", MODE_MULTI_PROCESS).getString("controle", "comum");
+        p.more = "Controle da TV: " + remote + ". Funcionam por cima de qualquer app. Desligados, voltam os painéis da TCL.";
         p.add(on ? "Voltar aos painéis da TCL" : "Usar os painéis de vidro", new Runnable() {
             @Override public void run() {
                 ask(new Job() { @Override public Object run(Home h) throws Exception { return Access.set(h, !on); } }, new Then() {
