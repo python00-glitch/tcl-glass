@@ -1,8 +1,11 @@
 package br.ricardo.tv;
 
 import android.accessibilityservice.AccessibilityService;
+import android.app.ActivityManager;
 import android.content.*;
+import android.content.pm.*;
 import android.graphics.*;
+import android.graphics.drawable.Drawable;
 import android.media.AudioManager;
 import android.media.tv.*;
 import android.net.ConnectivityManager;
@@ -18,9 +21,10 @@ import java.util.*;
  * uma mensagem que só a depuração autorizada pode mandar. Roda em processo separado para nunca atrasar o controle.
  */
 public final class Overlay extends AccessibilityService {
-    static final String ACTION = "br.ricardo.tv.PILULA";
-    static final int OPEN = 0, PING = -1, LEARN = -2, MINE = 7;
-    private static final int SOUND = 1, TIMER = 2, HDMI = 3, WIFI = 4, APPS = 5, TUNE = 6, POWER = 7, NOTE = 8, SOON = 9;
+    static final String ACTION = "br.ricardo.tv.PILULA", INSIDE = "br.ricardo.tv.permission.PAINEIS";
+    static final int OPEN = 0, PING = -1, LEARN = -2, RECENTS = -3, MINE = 7;
+    private static final int SOUND = 1, TIMER = 2, HDMI = 3, WIFI = 4, APPS = 5, TUNE = 6, POWER = 7, NOTE = 8, SOON = 9, RECENT = 10;
+    private static final long HOLD = 3000, HINT = 500;      // segurar Início
     private static final int[] MINUTES = {0, 15, 30, 60, 90, 120};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -28,7 +32,8 @@ public final class Overlay extends AccessibilityService {
     private AudioManager audio;
     private SharedPreferences own;
     private Brush brush;
-    private Sheet slideSheet, pillSheet;
+    private Sheet slideSheet, pillSheet, recentSheet;
+    private final Recents recents = new Recents();
     private final Slider slider = new Slider();
     private final Pill pill = new Pill(new Pill.Act() { @Override public void done(Pill.Item i, int option) { act(i, option); } });
     private final List<String> inputs = new ArrayList<>();
@@ -41,9 +46,11 @@ public final class Overlay extends AccessibilityService {
         audio = (AudioManager) getSystemService(AUDIO_SERVICE);
         own = getSharedPreferences("pilula", MODE_PRIVATE);
         brush = new Brush(this);
-        slideSheet = new Sheet(false);
-        pillSheet = new Sheet(true);
+        slideSheet = new Sheet(SLIDE);
+        pillSheet = new Sheet(MENU);
+        recentSheet = new Sheet(RECENT_ROW);
         registerReceiver(orders, new IntentFilter(ACTION), "android.permission.DUMP", handler);     // só a depuração tem essa permissão
+        registerReceiver(orders, new IntentFilter(ACTION), INSIDE, handler);                         // e só este app tem esta
         IntentFilter f = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
         f.addAction(Intent.ACTION_SCREEN_OFF);
         registerReceiver(system, f);
@@ -53,7 +60,7 @@ public final class Overlay extends AccessibilityService {
     @Override public void onInterrupt() { }
     @Override public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        if (own != null) { unregisterReceiver(orders); unregisterReceiver(system); slideSheet.drop(); pillSheet.drop(); }
+        if (own != null) { unregisterReceiver(orders); unregisterReceiver(system); slideSheet.drop(); pillSheet.drop(); recentSheet.drop(); }
         super.onDestroy();
     }
 
@@ -65,6 +72,7 @@ public final class Overlay extends AccessibilityService {
             try {
                 if (k == OPEN) toggle();
                 else if (k == LEARN) learn();
+                else if (k == RECENTS) { if (recents.isOpen()) closeRecents(); else openRecents(); }
                 else if (k > 0) ok = volume(k, true);
             } catch (Throwable e) { ok = false; Log.w("TclGlass", "painel", e); }
             if (isOrderedBroadcast()) setResultCode(ok ? MINE : 0);
@@ -74,6 +82,7 @@ public final class Overlay extends AccessibilityService {
         @Override public void onReceive(Context c, Intent i) {
             learning = false;
             close();
+            closeRecents();
             if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) timer(0);
         }
     };
@@ -96,6 +105,7 @@ public final class Overlay extends AccessibilityService {
             note("Pronto, aprendi esse botão", Icons.TUNE, 2200);
             return true;
         }
+        if (code == KeyEvent.KEYCODE_HOME && !learning) return home(down, e.getRepeatCount());
         if (code == quick() && !learning) { if (down && e.getRepeatCount() == 0) toggle(); return true; }
         if (sound) {
             if (!down) return mine;
@@ -104,6 +114,135 @@ public final class Overlay extends AccessibilityService {
         }
         return false;
     }
+    // ---- Segurar Início ----
+    private boolean homeDown;
+    private long homeAt;
+    /** O toque curto só vira Início ao soltar; por isso a tecla fica aqui e o Início é pedido de novo ao Android. */
+    private boolean home(boolean down, int repeat) {
+        if (down) {
+            if (repeat > 0 || homeDown) return homeDown;
+            homeDown = true;
+            homeAt = SystemClock.uptimeMillis();
+            handler.postDelayed(filling, HINT);
+            return true;
+        }
+        if (!homeDown) return false;
+        homeDown = false;
+        handler.removeCallbacks(filling);
+        if (recents.isOpen()) { if (SystemClock.uptimeMillis() - homeAt >= HOLD) return true; }     // soltou depois de abrir
+        close();
+        closeRecents();
+        if (!performGlobalAction(GLOBAL_ACTION_HOME)) go(Home.intent());
+        return true;
+    }
+    private final Runnable filling = new Runnable() {
+        @Override public void run() {
+            if (!homeDown || recents.isOpen()) return;
+            long t = SystemClock.uptimeMillis() - homeAt;
+            if (t >= HOLD) { openRecents(); return; }
+            if (t < HINT + 40) { close(); load(); }        // a lista já vem vindo enquanto a luz fecha
+            recents.accent = accent();
+            recents.hold((t - HINT) / (float) (HOLD - HINT));
+            recentSheet.show();
+            handler.postDelayed(this, 16);
+        }
+    };
+
+    // ---- Recentes ----
+    private List<Tasks.Task> found;
+    private boolean loading;
+    private void openRecents() {
+        close();
+        recents.accent = accent();
+        recents.open();
+        recentSheet.show();
+        recentSheet.focus();
+        if (!loading && found == null) load();
+        else if (!loading) put();
+        handler.removeCallbacks(idleRecents);
+        handler.postDelayed(idleRecents, 15_000);
+    }
+    private final Runnable idleRecents = new Runnable() { @Override public void run() { closeRecents(); } };
+    private void closeRecents() {
+        if (recentSheet == null) return;
+        handler.removeCallbacks(idleRecents);
+        found = null;
+        recents.close();
+        recentSheet.wake();
+    }
+    private Map<String, ResolveInfo> launchable() {
+        Map<String, ResolveInfo> out = new HashMap<>();
+        for (String c : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER})
+            for (ResolveInfo i : getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(c), 0))
+                if (!i.activityInfo.packageName.equals(getPackageName()) && !out.containsKey(i.activityInfo.packageName)) out.put(i.activityInfo.packageName, i);
+        return out;
+    }
+    private Map<String, ResolveInfo> apps = new HashMap<>();
+    private void load() {
+        loading = true;
+        found = null;
+        new Thread() {
+            @Override public void run() {
+                List<Tasks.Task> got = null;
+                final Map<String, ResolveInfo> can = launchable();
+                Home h = new Home(Overlay.this, 1500);
+                try { got = Tasks.read(h.shell(Tasks.COMMAND), can.keySet()); } catch (Exception e) { Log.w("TclGlass", "recentes", e); }
+                h.close();
+                if (got != null) for (Tasks.Task t : got) brush.picture(t.pkg, can.get(t.pkg));
+                final List<Tasks.Task> list = got;
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        loading = false;
+                        apps = can;
+                        found = recents.isOpen() || homeDown ? list : null;      // soltou antes: a lista já não vale
+                        if (!recents.isOpen()) return;
+                        if (list == null) { closeRecents(); note("Ligue a Depuração USB para ver os recentes", Icons.RECENT, 4000); }
+                        else put();
+                    }
+                });
+            }
+        }.start();
+    }
+    private void put() {
+        List<Tasks.Task> list = found;
+        found = null;
+        if (list == null) return;
+        if (list.isEmpty()) { closeRecents(); note("Nenhum app recente", Icons.RECENT, 2500); return; }
+        List<Recents.Card> cards = new ArrayList<>();
+        for (Tasks.Task t : list) cards.add(new Recents.Card(t.id, t.pkg, apps.get(t.pkg).loadLabel(getPackageManager()).toString(), Tasks.ago(t) + (OpenApps.closable(t.pkg) ? ", seta para cima fecha" : "")));
+        recents.fill(cards, Tasks.start(list));
+        recentSheet.wake();
+    }
+    /** Traz a mesma tarefa de volta, sem abrir o app de novo: é isso que devolve a pessoa ao ponto em que estava. */
+    private void resume(final Recents.Card c) {
+        recents.press();
+        final ResolveInfo app = apps.get(c.pkg);
+        final Intent fresh = app == null ? null : new Intent(Intent.ACTION_MAIN).setClassName(c.pkg, app.activityInfo.name);
+        try { ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).moveTaskToFront(c.task, 0); }
+        catch (RuntimeException e) { Log.w("TclGlass", "tarefa " + c.task, e); if (fresh != null) go(fresh); closeRecents(); return; }
+        closeRecents();
+        new Thread() {
+            @Override public void run() {
+                boolean there = true;
+                Home h = new Home(Overlay.this, 1500);
+                try {
+                    Thread.sleep(900);
+                    there = h.shell("dumpsys activity activities | grep -E 'mResumedActivity|ResumedActivity:|topResumedActivity'").contains(c.pkg + "/");
+                } catch (Exception ignored) { }
+                h.close();
+                if (!there && fresh != null) handler.post(new Runnable() { @Override public void run() { Log.i("TclGlass", "a tarefa não voltou; abrindo " + c.pkg); go(fresh); } });
+            }
+        }.start();
+    }
+    private void end(final Recents.Card c) {
+        if (!OpenApps.closable(c.pkg)) return;
+        recents.remove(c);
+        if (recents.selected() == null) closeRecents();
+        new Thread() {
+            @Override public void run() { Home h = new Home(Overlay.this, 1500); try { h.shell("am force-stop " + c.pkg); } catch (Exception ignored) { } h.close(); }
+        }.start();
+    }
+
     private static boolean common(int code) {
         return code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_BACK
                 || code == KeyEvent.KEYCODE_HOME || code == KeyEvent.KEYCODE_POWER || code == KeyEvent.KEYCODE_SLEEP || code == KeyEvent.KEYCODE_WAKEUP;
@@ -143,6 +282,7 @@ public final class Overlay extends AccessibilityService {
     // ---- Menu rápido ----
     private void toggle() {
         learning = false;
+        closeRecents();
         if (pill.isOpen()) { close(); return; }
         fill();
         pill.sel = 0;
@@ -191,6 +331,7 @@ public final class Overlay extends AccessibilityService {
         Pill.Item w = new Pill.Item(WIFI, "Wi-Fi", Icons.WIFI);
         w.note = online() ? "" : "sem rede";
         pill.items.add(w);
+        pill.items.add(new Pill.Item(RECENT, "Recentes", Icons.RECENT));
         pill.items.add(new Pill.Item(APPS, "Abertos", Icons.APPS));
         pill.items.add(new Pill.Item(TUNE, "Ajustes da TCL", Icons.TUNE));
         pill.items.add(new Pill.Item(POWER, "Desligar", Icons.POWER).options(Arrays.asList("Cancelar", "Apagar a tela"), 0));
@@ -209,6 +350,7 @@ public final class Overlay extends AccessibilityService {
                 break;
             case HDMI: close(); go(new Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(inputs.get(o)))); break;
             case WIFI: close(); go(new Intent(Settings.ACTION_WIFI_SETTINGS)); break;
+            case RECENT: close(); openRecents(); break;
             case APPS: close(); go(new Intent(this, MainActivity.class).putExtra("go", "abertos")); break;
             case TUNE: close(); original(); break;
             case POWER: if (o == 1) { close(); sleep(); } break;
@@ -258,29 +400,40 @@ public final class Overlay extends AccessibilityService {
         }, 1500);
     }
 
+    private static final int SLIDE = 0, MENU = 1, RECENT_ROW = 2;
     /** Janela transparente só do tamanho do painel. Some por completo quando ele se recolhe. */
     private final class Sheet extends View {
-        private final boolean menu;
+        private final int kind;
+        private final boolean keys;
+        private WindowManager.LayoutParams params;
         private boolean up;
         private long last;
-        Sheet(boolean menu) { super(Overlay.this); this.menu = menu; setFocusable(menu); setFocusableInTouchMode(menu); setDefaultFocusHighlightEnabled(false); }
+        Sheet(int kind) { super(Overlay.this); this.kind = kind; keys = kind != SLIDE; setFocusable(keys); setFocusableInTouchMode(keys); setDefaultFocusHighlightEnabled(false); }
 
         void show() {
             if (!up) {
                 Point s = new Point();
                 windows.getDefaultDisplay().getRealSize(s);
                 brush.k = s.x / 1600f;
-                WindowManager.LayoutParams p = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, Math.round((menu ? Pill.H : Slider.H) * brush.k),
+                WindowManager.LayoutParams p = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, Math.round((kind == MENU ? Pill.H : kind == SLIDE ? Slider.H : Recents.H) * brush.k),
                         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
-                        | (menu ? 0 : WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE), PixelFormat.TRANSLUCENT);
-                p.gravity = menu ? Gravity.BOTTOM : Gravity.TOP;
-                p.setTitle(menu ? "TCL Glass menu" : "TCL Glass volume");
+                        | (kind == MENU ? 0 : WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE), PixelFormat.TRANSLUCENT);
+                p.gravity = keys ? Gravity.BOTTOM : Gravity.TOP;
+                p.setTitle(kind == MENU ? "TCL Glass menu" : keys ? "TCL Glass recentes" : "TCL Glass volume");
+                params = p;
                 windows.addView(this, p);
                 up = true;
-                if (menu) requestFocus();
+                if (kind == MENU) requestFocus();
             }
             wake();
+        }
+        /** Só recebe as setas depois de aberto: segurar Início não pode tirar o foco do vídeo. */
+        void focus() {
+            if (!up || (params.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0) return;
+            params.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            windows.updateViewLayout(this, params);
+            requestFocus();
         }
         void drop() { if (up) { up = false; last = 0; windows.removeViewImmediate(this); } }
         void wake() { if (up) postInvalidateOnAnimation(); }
@@ -290,14 +443,33 @@ public final class Overlay extends AccessibilityService {
             float dt = last == 0 ? 1 / 60f : Math.min(50, now - last) / 1000f;
             brush.on(c);
             boolean busy, gone;
-            if (menu) { pill.step(dt, brush); pill.draw(brush); busy = pill.busy(); gone = pill.gone(); }
+            if (kind == RECENT_ROW) { recents.step(dt); recents.draw(brush); busy = recents.busy(); gone = recents.gone(); }
+            else if (kind == MENU) { pill.step(dt, brush); pill.draw(brush); busy = pill.busy(); gone = pill.gone(); }
             else { slider.step(dt); slider.draw(brush); busy = slider.busy(); gone = slider.gone(); }
             last = busy ? now : 0;
-            if (gone) handler.post(new Runnable() { @Override public void run() { if (menu ? pill.gone() : slider.gone()) drop(); } });
+            if (gone) handler.post(new Runnable() { @Override public void run() { if (kind == MENU ? pill.gone() : keys ? recents.gone() : slider.gone()) drop(); } });
             else if (busy) postInvalidateOnAnimation();
         }
 
+        private boolean recentKey(int code, KeyEvent e) {
+            handler.removeCallbacks(idleRecents);
+            handler.postDelayed(idleRecents, 15_000);
+            Recents.Card c = recents.selected();
+            boolean once = e.getRepeatCount() == 0;
+            switch (code) {
+                case KeyEvent.KEYCODE_DPAD_LEFT: recents.move(-1); break;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: recents.move(1); break;
+                case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: if (once && c != null) resume(c); break;
+                case KeyEvent.KEYCODE_DPAD_UP: if (once && c != null) end(c); break;
+                case KeyEvent.KEYCODE_BACK: if (once) closeRecents(); break;
+                case KeyEvent.KEYCODE_DPAD_DOWN: break;
+                default: return super.onKeyDown(code, e);
+            }
+            wake();
+            return true;
+        }
         @Override public boolean onKeyDown(int code, KeyEvent e) {
+            if (kind == RECENT_ROW) return recents.isOpen() ? recentKey(code, e) : super.onKeyDown(code, e);
             if (!pill.isOpen()) return super.onKeyDown(code, e);
             handler.removeCallbacks(idle);
             handler.postDelayed(idle, learning ? 15_000 : 9000);
@@ -326,6 +498,45 @@ public final class Overlay extends AccessibilityService {
         float k = 1;
         Brush(Context c) { ctx = c; p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND); flat.setColor(Color.WHITE); }
         void on(Canvas c) { this.c = c; c.scale(k, k); }
+
+        // ---- Capas dos apps ----
+        private static final int PW = 438, PH = 246;
+        private final Map<String, BitmapShader> pictures = Collections.synchronizedMap(new HashMap<String, BitmapShader>());
+        private final Matrix place = new Matrix();
+        /** Fora da linha da tela: o banner de TV do app ou, sem ele, o ícone no centro. */
+        void picture(String pkg, ResolveInfo i) {
+            if (i == null || pictures.containsKey(pkg)) return;
+            try {
+                PackageManager pm = ctx.getPackageManager();
+                Drawable d = i.activityInfo.loadBanner(pm);
+                boolean wide = d != null && d.getIntrinsicWidth() > 0;
+                if (!wide) d = i.loadIcon(pm);
+                Bitmap b = Bitmap.createBitmap(PW, PH, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(b);
+                if (wide) {       // preenche o cartão e corta o que sobrar
+                    float z = Math.max(PW / (float) d.getIntrinsicWidth(), PH / (float) d.getIntrinsicHeight());
+                    int w = Math.round(d.getIntrinsicWidth() * z), h = Math.round(d.getIntrinsicHeight() * z);
+                    d.setBounds((PW - w) / 2, (PH - h) / 2, (PW + w) / 2, (PH + h) / 2);
+                } else d.setBounds(PW / 2 - 66, PH / 2 - 66, PW / 2 + 66, PH / 2 + 66);
+                d.draw(c);
+                b.prepareToDraw();
+                pictures.put(pkg, new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+            } catch (Throwable e) { Log.w("TclGlass", "capa de " + pkg, e); }      // fica o nome escrito
+        }
+        @Override public boolean image(String key, float x, float y, float w, float h, float r, float alpha) {
+            BitmapShader s = pictures.get(key);
+            if (s == null) return false;
+            place.setScale(w / PW, h / PH);
+            place.postTranslate(x, y);
+            s.setLocalMatrix(place);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Slider.alpha(0, alpha));
+            p.setShader(s);
+            p.setFilterBitmap(true);
+            box.set(x, y, x + w, y + h);
+            c.drawRoundRect(box, r, r, p);
+            return true;
+        }
 
         private void paint(float y, float h, int a, int b) {
             if (a == b) { p.setShader(null); p.setColor(a); }

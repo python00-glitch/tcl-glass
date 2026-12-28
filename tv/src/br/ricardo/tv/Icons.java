@@ -8,10 +8,11 @@ final class Icons {
     static final float[][] HDMI = {{-19, -10, 19, -10, 19, 2, 12, 10, -12, 10, -19, 2, -19, -10}, {-10, -3, 10, -3}};
     static final float[][] WIFI = {arc(0, 14, 28, -135, -45), arc(0, 14, 18, -135, -45), arc(0, 14, 7, -135, -45)};
     static final float[][] APPS = {{-19, -8, 9, -8, 9, 16, -19, 16, -19, -8}, {-10, -16, 18, -16, 18, 8}};
+    static final float[][] RECENT = {{-11, -16, 11, -16, 11, 16, -11, 16, -11, -16}, {-20, -10, -20, 10}, {20, -10, 20, 10}};
     static final float[][] TUNE = {{-19, -10, 1, -10}, {13, -10, 19, -10}, arc(7, -10, 5.5f, 0, 360), {-19, 10, -13, 10}, {-1, 10, 19, 10}, arc(-7, 10, 5.5f, 0, 360)};
     static final float[][] POWER = {arc(0, 2, 18, -52, 232), {0, -19, 0, -3}};
 
-    private static float[] arc(float x, float y, float r, float from, float to) {
+    static float[] arc(float x, float y, float r, float from, float to) {
         int n = Math.max(6, Math.round((to - from) / 14));
         float[] out = new float[n * 2 + 2];
         for (int i = 0; i <= n; i++) {

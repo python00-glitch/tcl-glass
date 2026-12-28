@@ -279,10 +279,10 @@ public final class MainActivity extends Activity {
                 t.led = 0xffffffff;
                 tools.add(t);
             }
-        String[] names = {"Claude", "Som", "Modo", "Abertos", "Todos", "Ajustes", "Desligar"};
+        String[] names = {"Claude", "Som", "Modo", "Recentes", "Abertos", "Todos", "Ajustes", "Desligar"};
         String[] about = {"Pergunte falando no controle", Sound.NAMES[prefs.getInt("sound_mode", 0)], theme.label,
-                "Ver e fechar os apps abertos", all.size() + " apps nesta TV", "Rede, imagem, chave TMDB e mais", "Apagar a tela ou desligar de verdade"};
-        int[] led = {0xffff7a45, 0xff35b8ff, 0xffb48cff, 0xffff6f91, 0xff3ad08a, 0xffffc531, 0xffff3b30};
+                "Voltar a um app de onde você parou", "Ver e fechar os apps abertos", all.size() + " apps nesta TV", "Rede, imagem, chave TMDB e mais", "Apagar a tela ou desligar de verdade"};
+        int[] led = {0xffff7a45, 0xff35b8ff, 0xffb48cff, 0xffffb21a, 0xffff6f91, 0xff3ad08a, 0xffffc531, 0xffff3b30};
         for (int i = 0; i < names.length; i++) {
             Tile t = new Tile(names[i], null, names[i].toLowerCase(Locale.ROOT), null);
             t.about = about[i];
@@ -692,6 +692,7 @@ public final class MainActivity extends Activity {
                 else if (t.label.equals("Som")) soundMenu();
                 else if (t.label.equals("Modo")) themeMenu();
                 else if (t.label.equals("Abertos")) openApps();
+                else if (t.label.equals("Recentes")) order(Overlay.RECENTS);
                 else if (t.label.equals("Todos")) allApps(false);
                 else if (t.label.equals("Desligar")) powerMenu();
                 else settings();
@@ -968,7 +969,7 @@ public final class MainActivity extends Activity {
     private void glassMenu() {
         final boolean on = prefs.getBoolean("glass", true);
         Panel p = new Panel("Volume");
-        p.about = "Pílulas de vidro no volume e no botão de 3 listras";
+        p.about = "Pílulas de vidro no volume e no botão de 3 listras. Segurar Início por 3 segundos mostra os recentes";
         p.more = "Funcionam por cima de qualquer app. Desligados, voltam os painéis da TCL.";
         p.add(on ? "Voltar aos painéis da TCL" : "Usar os painéis de vidro", new Runnable() {
             @Override public void run() {
@@ -987,9 +988,11 @@ public final class MainActivity extends Activity {
         show(p);
     }
     private void order(final int key) {
-        ask(new Job() {
-            @Override public Object run(Home h) throws Exception { return h.shell("am broadcast -a " + Overlay.ACTION + " -p br.ricardo.tv --ei key " + key).contains("result=" + Overlay.MINE); }
-        }, new Then() { @Override public void on(Object ok) { if (!Boolean.TRUE.equals(ok)) hint("Os painéis de vidro não responderam. Desligue e ligue de novo aqui"); } });
+        sendOrderedBroadcast(new Intent(Overlay.ACTION).setPackage(getPackageName()).putExtra("key", key).addFlags(Intent.FLAG_RECEIVER_FOREGROUND), null, new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                if (getResultCode() != Overlay.MINE && !isDestroyed()) hint("Ligue os painéis de vidro em Ajustes, Volume e menu rápido");
+            }
+        }, null, 0, null, null);
     }
 
     private void powerMenu() {

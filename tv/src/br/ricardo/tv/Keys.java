@@ -9,7 +9,7 @@ import java.lang.reflect.Method;
 /**
  * Lado da TV do controle pelo celular. Roda pela depuração que você autorizou (app_process), lendo uma ordem por linha
  * na própria conexão: não abre porta nenhuma. "input keyevent" levaria quase um segundo por toque; assim é imediato.
- *   d 19 / u 19: aperta e solta uma tecla;  k 19: toque;  t texto: digita;  q 0: menu rápido
+ *   d 19 / u 19: aperta e solta uma tecla;  k 19: toque;  t texto: digita;  q 0: menu rápido;  q 3: recentes
  * Responde "S1" ou "S0" (tela acesa ou apagada) sempre que muda e a cada 2 segundos.
  */
 public final class Keys {
@@ -52,7 +52,10 @@ public final class Keys {
                     case 'd': int d = Integer.parseInt(v); if (glass(d)) taken = d; else { taken = 0; key(d, true, 0); } break;
                     case 'r': int r = Integer.parseInt(v); if (r != taken) key(r, true, 1); else if (!in.ready() && r != 164) glass(r); break;
                     case 'u': int u = Integer.parseInt(v); if (u == taken) taken = 0; else key(u, false, 0); break;
-                    case 'q': if (!panel(0)) { key(KeyEvent.KEYCODE_MENU, true, 0); key(KeyEvent.KEYCODE_MENU, false, 0); } break;
+                    case 'q':       // sem os painéis, a tecla comum de cada um
+                        boolean recent = v.equals("3");
+                        if (!panel(recent ? -3 : 0)) { int c2 = recent ? KeyEvent.KEYCODE_APP_SWITCH : KeyEvent.KEYCODE_MENU; key(c2, true, 0); key(c2, false, 0); }
+                        break;
                     case 't': type(v); break;
                     default:
                 }

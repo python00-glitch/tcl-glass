@@ -15,7 +15,7 @@ final class Link {
     private static final String REMOTE = "A=$(pm path br.ricardo.tv | head -1 | cut -d: -f2); "
             + "if [ -n \"$A\" ] && CLASSPATH=$A app_process /system/bin br.ricardo.tv.Keys; then exit; fi; "
             + "(while true; do dumpsys power | grep -q mWakefulness=Awake && echo S1 || echo S0; sleep 3; done) & P=$!; "
-            + "while read -r c v; do case $c in k|d) input keyevent $v;; q) input keyevent 82;; t) input text \"$v\";; esac; done; kill $P";
+            + "while read -r c v; do case $c in k|d) input keyevent $v;; q) if [ $v = 3 ]; then input keyevent 187; else input keyevent 82; fi;; t) input text \"$v\";; esac; done; kill $P";
 
     private final Context ctx;
     private final Events ui;
