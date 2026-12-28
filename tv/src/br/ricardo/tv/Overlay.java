@@ -76,7 +76,6 @@ public final class Overlay extends AccessibilityService {
     @Override public void onInterrupt() { }
     @Override public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        tint.shutdown();
         work.shutdown();
         if (remote != null) remote.stop();
         if (own != null) { unregisterReceiver(orders); unregisterReceiver(system); slideSheet.drop(); pillSheet.drop(); recentSheet.drop(); }
@@ -465,13 +464,7 @@ public final class Overlay extends AccessibilityService {
         pill.items.clear();
         inputs.clear();
         pill.items.add(new Pill.Item(SOUND, "Som", Icons.SOUND).options(Arrays.asList(Sound.NAMES), Math.max(0, Math.min(Sound.NAMES.length - 1, shared().getInt("sound_mode", 0)))));
-        Pill.Item image = new Pill.Item(IMAGE, "Imagem", Icons.PICTURE);
-        if (!modes.isEmpty()) {
-            image.options(new ArrayList<>(modes.keySet()), Math.max(0, new ArrayList<>(modes.keySet()).indexOf(mode)));
-            image.note = mode == null ? "" : mode;
-        }
-        pill.items.add(image);
-        if (picture != null && picture.works()) refresh(image);
+        pill.items.add(new Pill.Item(IMAGE, "Imagem", Icons.PICTURE));
         long left = sleepAt - SystemClock.elapsedRealtime();
         Pill.Item t = new Pill.Item(TIMER, "Timer", Icons.TIMER).options(Arrays.asList("Sem timer", "15 min", "30 min", "1 hora", "1h30", "2 horas"), own.getInt("timer", 0));
         if (sleepAt > 0 && left > 0) t.note = Math.max(1, Math.round(left / 60000f)) + " min"; else t.chosen = 0;
@@ -498,114 +491,32 @@ public final class Overlay extends AccessibilityService {
     }
 
     // ---- Imagem da TV ----
-    private final LinkedHashMap<String, String> modes = new LinkedHashMap<>();      // nome na tela -> nome da TCL
-    private String mode, route = "";
-    private Picture picture;
-    private final java.util.concurrent.ExecutorService tint = java.util.concurrent.Executors.newSingleThreadExecutor();
-    /** O modo pode ter mudado pelo menu da TCL ou por um vídeo em HDR: lê de novo ao abrir. */
-    private void refresh(final Pill.Item image) {
-        tint.execute(new Runnable() {
+    /** Abre os ajustes de imagem da própria TCL. O TCL Glass não muda a imagem: só a TV sabe fazer isso direito. */
+    private void picture() {
+        close();
+        work.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    final String now = Picture.family(picture.now(), modes);
-                    handler.post(new Runnable() {
-                        @Override public void run() {
-                            mode = now;
-                            image.note = now == null ? "" : now;
-                            if (now != null) image.chosen = new ArrayList<>(modes.keySet()).indexOf(now);
-                            pillSheet.wake();
-                        }
-                    });
-                } catch (Exception e) { Log.w("TclGlass", "imagem", e); }
-            }
-        });
-    }
-    /** Descobre como esta TV troca a imagem, do caminho mais direto ao menos. Nada é mudado aqui. */
-    private void explore() {
-        note("Vendo os modos de imagem da TV", Icons.PICTURE, 15_000);
-        tint.execute(new Runnable() {
-            @Override public void run() {
-                String how = "", now = null;
-                LinkedHashMap<String, String> got = new LinkedHashMap<>();
-                Picture p = null;
-                try { p = Picture.find(Overlay.this); if (p.works()) { got = Picture.choose(p.names()); now = Picture.family(p.now(), got); how = "direto"; } } catch (Throwable e) { Log.w("TclGlass", "imagem", e); }
-                Home h = new Home(Overlay.this, 1500);
-                try {
-                    if (got.isEmpty()) {
-                        String s = h.shell(Picture.command(""));
-                        int at = s.indexOf("MODOS ");
-                        if (at >= 0) {
-                            String[] w = s.substring(at + 6).trim().split("\\s+");
-                            got = Picture.choose(Arrays.asList(w).subList(1, w.length));
-                            now = Picture.family(w[0], got);
-                            how = "depuração";
-                        }
-                    }
-                    if (got.isEmpty()) {
-                        for (String l : Picture.labels(h.shell(Picture.ask("__ler__", "foto" + SystemClock.uptimeMillis())))) got.put(l, l);
-                        how = "ajustes";
+                    Thread.sleep(350);                        // a pílula sai e o foco volta para o app
+                    String before = ask(TclPanel.FOCUS);
+                    for (String way : TclPanel.order(own.getString("painel", ""))) {
+                        if (TclPanel.refused(ask(TclPanel.command(way)))) continue;
+                        Thread.sleep(700);
+                        if (!TclPanel.opened(before, ask(TclPanel.FOCUS))) continue;
+                        own.edit().putString("painel", way).apply();
+                        Log.i("TclGlass", "imagem: " + way);
+                        return;
                     }
                 } catch (Exception e) { Log.w("TclGlass", "imagem", e); }
-                h.close();
-                Log.i("TclGlass", "imagem por " + (got.isEmpty() ? "nenhum caminho" : how) + ": " + got);
-                final LinkedHashMap<String, String> all = got;
-                final String by = how, current = now;
-                final Picture direct = how.equals("direto") ? p : null;
-                handler.post(new Runnable() {
-                    @Override public void run() {
-                        if (all.isEmpty()) { close(); panel(); return; }
-                        modes.clear();
-                        modes.putAll(all);
-                        route = by; mode = current; picture = direct;
-                        if (!pill.isOpen()) return;
-                        fill();
-                        pill.enter(IMAGE);
-                        present(9000);
-                    }
-                });
-            }
-        });
-    }
-    /** Sem caminho para trocar daqui: abre o painel de imagem da própria TCL. */
-    private void panel() {
-        new Thread() {
-            @Override public void run() {
-                boolean ok = false;
-                Home h = new Home(Overlay.this, 1500);
-                try { ok = !h.shell(Picture.PANEL).toLowerCase(Locale.ROOT).contains("error"); } catch (Exception ignored) { }
-                h.close();
-                if (!ok) handler.post(new Runnable() { @Override public void run() { go(new Intent(Settings.ACTION_DISPLAY_SETTINGS)); } });
-            }
-        }.start();
-    }
-    private void paint(final Pill.Item i, final String label) {
-        final String name = modes.get(label), by = route, before = mode;
-        i.note = label;
-        tint.execute(new Runnable() {
-            @Override public void run() {
-                boolean ok = false;
-                Home h = new Home(Overlay.this, 1500);
-                try {
-                    if (by.equals("direto")) ok = picture.apply(name);
-                    else if (by.equals("depuração")) ok = h.shell(Picture.command(name)).contains("TROCA true");
-                    else { h.shell(Picture.ask(name, "foto" + SystemClock.uptimeMillis())); ok = true; }
-                } catch (Throwable e) { Log.w("TclGlass", "imagem", e); }
-                h.close();
-                Log.i("TclGlass", "imagem " + name + " por " + by + ": " + ok);
-                final boolean done = ok;
-                handler.post(new Runnable() {
-                    @Override public void run() {
-                        mode = done ? label : before;
-                        if (!done) note("A TV não aceitou " + label + " agora", Icons.PICTURE, 3000);
-                    }
-                });
+                Log.i("TclGlass", "imagem: menu original");
+                handler.post(new Runnable() { @Override public void run() { original(); } });
             }
         });
     }
 
     private void act(Pill.Item i, int o) {
         switch (i.id) {
-            case IMAGE: if (o < 0) explore(); else paint(i, i.options.get(o)); break;
+            case IMAGE: picture(); break;
             case SOUND: startForegroundService(new Intent(this, Sound.class).putExtra("mode", o)); break;
             case TIMER:
                 timer(MINUTES[o]);

@@ -52,11 +52,10 @@ public class PanelsTest {
         ok(Tasks.size(224040).equals("219 MB") && Tasks.size(1992294).equals("1,9 GB"), "tamanho");
         t = Tasks.read(dump + "=PROCESSOS=\nps: erro\n=SAIDAS=\n", Arrays.asList("com.netflix.ninja", "com.disney.disneyplus"));
         ok(t.get(1).alive && t.get(1).why.isEmpty(), "sem ps, não acusa ninguém de fechado");
-        Map<String, String> pm = Picture.choose(Arrays.asList("EN_TCL_STANDARD", "EN_TCL_VIVID", "EN_TCL_STUDIO", "EN_TCL_HDR10_STUDIO", "EN_TCL_DOLBY_VIVID", "EN_TCL_STADIUM", "EN_TCL_GAME", "EN_TCL_HDR_GAME", "EN_TCL_SMART_HDR", "EN_TCL_PERSONAL", "EN_TCL_INVALID"));
-        ok(pm.toString().equals("{Padrão=EN_TCL_STANDARD, Dinâmico=EN_TCL_VIVID, Smart HDR=EN_TCL_SMART_HDR, Filme=EN_TCL_STUDIO, Esportes=EN_TCL_STADIUM, Jogo=EN_TCL_GAME, Pessoal=EN_TCL_PERSONAL}"), "modos " + pm);
-        pm = Picture.choose(Arrays.asList("SDR_AI_ADAP", "VIVID", "STANDARD", "STADIUM", "STUDIO", "HDR10_VIVID", "DOLBY_BRIGHT"));
-        ok(pm.size() == 5 && pm.get("Smart HDR").equals("SDR_AI_ADAP") && Picture.family("STUDIO", pm).equals("Filme") && Picture.family("HDR10_VIVID", pm) == null, "modos " + pm);
-        ok(Picture.labels("x I Y: AI2.X SET valueArray = [Smart HDR, Dinâmico, Padrão, Esportes, Filme]\n").size() == 5 && Picture.labels("nada").isEmpty(), "nomes da tela");
+        ok(TclPanel.order("com.tcl.settings picture").get(0).endsWith(" picture") && TclPanel.order("com.tcl.settings picture").size() == 4 && TclPanel.order("").get(0).endsWith("PicturePreset"), "ordem");
+        ok(TclPanel.refused("Starting service: Intent {}\nError: Not found; no service started.") && !TclPanel.refused("Starting service: Intent { act=com.tcl.settings.SHOW_WINDOW }"), "recusa");
+        String w0 = "  mCurrentFocus=Window{1 u0 com.netflix.ninja/.MainActivity}", w1 = "  mCurrentFocus=Window{2 u0 com.tcl.settings}", w2 = "  mCurrentFocus=Window{3 u0 com.tcl.tv/.TVActivity}";
+        ok(TclPanel.opened(w0, w1) && TclPanel.opened(w2, w1) && !TclPanel.opened(w2, w2 + "\n") && !TclPanel.opened(w0, "  mCurrentFocus=null") && !TclPanel.opened(w0, w0), "abriu");
         for (int n = 0; n < 40; n++) {
             Recents q = new Recents();
             for (int i = 0; i <= 150; i++) { q.hold(i / 150f); q.step(1 / 60f); q.draw(ink); }

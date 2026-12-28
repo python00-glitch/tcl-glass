@@ -32,8 +32,6 @@ public final class Pill {
 
     public Pill(Act act) { this.act = act; }
     public void open() { target = 1; opt = -1; if (show < .02f) fresh = true; if (sel >= items.size()) sel = 0; }
-    /** Já abre dentro das opções de um item. */
-    void enter(int id) { for (int i = 0; i < items.size(); i++) if (items.get(i).id == id && items.get(i).options != null) { sel = i; last = items.get(i); opt = Math.max(0, Math.min(last.options.size() - 1, last.chosen)); slide = opt; vsl = 0; } }
     public void close() { target = 0; }
     public boolean isOpen() { return target > 0; }
     public boolean gone() { return target == 0 && show < .01f; }
