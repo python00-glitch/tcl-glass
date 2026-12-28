@@ -64,7 +64,7 @@ public final class Keys {
     private static int taken;
     private static long deaf;
     private static Process sh;
-    /** Volume e mudo vão para a corda de vidro. Se ela não responder, segue a tecla comum. */
+    /** Volume e mudo vão para a pílula de vidro. Se ela não responder, segue a tecla comum. */
     private static boolean glass(int code) { return (code == 24 || code == 25 || code == 164) && SystemClock.uptimeMillis() > deaf && panel(code); }
     /** Uma sessão só, sempre aberta: abrir uma por toque custaria tempo. */
     private static boolean panel(int key) {

@@ -968,7 +968,7 @@ public final class MainActivity extends Activity {
     private void glassMenu() {
         final boolean on = prefs.getBoolean("glass", true);
         Panel p = new Panel("Volume");
-        p.about = "Corda de vidro no volume e pílula no botão de 3 listras";
+        p.about = "Pílulas de vidro no volume e no botão de 3 listras";
         p.more = "Funcionam por cima de qualquer app. Desligados, voltam os painéis da TCL.";
         p.add(on ? "Voltar aos painéis da TCL" : "Usar os painéis de vidro", new Runnable() {
             @Override public void run() {

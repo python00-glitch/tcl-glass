@@ -14,13 +14,15 @@ public class PanelsTest {
         ok(Access.in("a/b:" + s) && !Access.in("a/b") && !Access.in(null) && !Access.in(s + "X"), "contém");
         Random r = new Random(3); Null ink = new Null();
         for (int n = 0; n < 60; n++) {
-            Cord c = new Cord(); int v = r.nextInt(101);
+            Slider c = new Slider(); int v = r.nextInt(101);
             for (int f = 0; f < 400; f++) {
-                if (r.nextInt(6) == 0) { int d = r.nextBoolean() ? 1 : -1; v = Math.max(0, Math.min(100, v + d)); c.set(v, 100, r.nextInt(9) == 0, d); }
+                if (r.nextInt(6) == 0) { v = Math.max(0, Math.min(100, v + (r.nextBoolean() ? 1 : -1))); c.set(v, 100, r.nextInt(9) == 0); }
                 c.step(r.nextInt(20) == 0 ? .05f : 1 / 60f); c.draw(ink);
-                for (int x = 0; x <= 20; x++) ok(Math.abs(c.wave(x / 20f)) < 110, "corda foge da janela: " + c.wave(x / 20f));
             }
-            c.set(v, 100, false, 1); int f = 0; while (c.busy() && f < 2000) { c.step(1 / 60f); f++; } ok(f < 420, "descansa em " + f);
+            int a = r.nextInt(100), b = a + 1 + r.nextInt(100 - a); c = new Slider(); c.set(a, 100, false); for (int f = 0; f < 200; f++) c.step(1 / 60f);
+            c.set(b, 100, false); float last = c.at(); int f = 0;
+            while (c.busy() && f++ < 2000) { c.step(1 / 60f); ok(c.at() >= last - 1e-4f && c.at() <= b / 100f + 2e-3f, "só desliza, sem voltar nem passar: " + c.at()); last = c.at(); }
+            ok(f < 120, "descansa em " + f);
             c.hide(); f = 0; while (!c.gone() && f++ < 200) c.step(1 / 60f); ok(f < 60, "some em " + f);
         }
         ok(ink.calls > 1000, "desenhou");

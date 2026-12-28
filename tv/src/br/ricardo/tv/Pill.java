@@ -108,16 +108,16 @@ public final class Pill {
             for (Item i : items) {
                 float o = Math.max(0, Math.min(1, i.open)), full = need(ink, i), iw = SLOT + Math.max(0, i.open) * full;
                 float edge = Math.min(1, Math.max(0, (w / 2 - Math.abs(at + SLOT / 2 - cx)) / 50));
-                ink.lines(i.icon, at + SLOT / 2, cy, 1, 3.2f, Cord.alpha(0xffffffff, (.74f + .26f * o) * a * edge));
-                if (o > .55f) ink.text(i.label(), at + SLOT - 8 - (1 - o) * 26, cy + 10, 29, 540, Cord.alpha(0xffffffff, (o - .55f) / .45f * a * edge));
+                ink.lines(i.icon, at + SLOT / 2, cy, 1, 3.2f, Slider.alpha(0xffffffff, (.74f + .26f * o) * a * edge));
+                if (o > .55f) ink.text(i.label(), at + SLOT - 8 - (1 - o) * 26, cy + 10, 29, 540, Slider.alpha(0xffffffff, (o - .55f) / .45f * a * edge));
                 at += iw;
             }
         }
         Item from = opt >= 0 ? items.get(sel) : last;
         if (d > .01f && from != null) {
             float k = d * s;
-            ink.lines(from.icon, x + 58, cy, 1, 3.2f, Cord.alpha(0xffffffff, .62f * k));
-            ink.round(x + 100, cy - 20, 1.6f, 40, .8f, Cord.alpha(0xffffffff, .28f * k), Cord.alpha(0xffffffff, .28f * k));
+            ink.lines(from.icon, x + 58, cy, 1, 3.2f, Slider.alpha(0xffffffff, .62f * k));
+            ink.round(x + 100, cy - 20, 1.6f, 40, .8f, Slider.alpha(0xffffffff, .28f * k), Slider.alpha(0xffffffff, .28f * k));
             float[] pos = new float[from.options.size()];
             for (int i = 1; i < pos.length; i++) pos[i] = pos[i - 1] + ink.measure(from.options.get(i - 1), 31, 560) / 2 + ink.measure(from.options.get(i), 31, 560) / 2 + 68;
             int lo = Math.max(0, Math.min(pos.length - 1, (int) Math.floor(slide))), hi = Math.min(pos.length - 1, lo + 1);
@@ -127,33 +127,33 @@ public final class Pill {
                 float tw = ink.measure(t, 31, 560), px = cx + 34 + (pos[i] - here) * (.6f + .4f * d), l = px - tw / 2 - (x + 112), r = x + w - 26 - (px + tw / 2);
                 float edge = Math.max(0, Math.min(1, Math.min(l, r) / 46)), on = Math.max(0, 1 - Math.abs(i - slide));
                 if (edge <= 0) continue;
-                ink.text(t, px - tw / 2, cy + 10.5f, 31, 560, Cord.alpha(0xffffffff, (.58f + .42f * on) * edge * k));
-                if (i == from.chosen) ink.ball(px, cy + 29, 3.6f, px, cy + 29, Cord.alpha(accent, edge * k), Cord.alpha(accent, edge * k));
+                ink.text(t, px - tw / 2, cy + 10.5f, 31, 560, Slider.alpha(0xffffffff, (.58f + .42f * on) * edge * k));
+                if (i == from.chosen) ink.ball(px, cy + 29, 3.6f, px, cy + 29, Slider.alpha(accent, edge * k), Slider.alpha(accent, edge * k));
             }
         }
     }
 
     /** Corpo de vidro: fumê fino, borda grossa que concentra a luz e um fio de cor onde ela se separa. */
-    private void glass(Ink ink, float x, float y, float w, float h, float r, float a) {
-        for (int i = 9; i > 0; i--) { float g = i * 3.2f; ink.round(x - g, y - g + 9, w + g * 2, h + g * 2, r + g, Cord.alpha(0xff000000, .010f * a), Cord.alpha(0xff000000, .024f * a)); }
-        ink.round(x, y, w, h, r, Cord.alpha(0xff343944, .50f * a), Cord.alpha(0xff14161c, .64f * a));
+    static void glass(Ink ink, float x, float y, float w, float h, float r, float a) {
+        for (int i = 9; i > 0; i--) { float g = i * 3.2f; ink.round(x - g, y - g + 9, w + g * 2, h + g * 2, r + g, Slider.alpha(0xff000000, .010f * a), Slider.alpha(0xff000000, .024f * a)); }
+        ink.round(x, y, w, h, r, Slider.alpha(0xff343944, .50f * a), Slider.alpha(0xff14161c, .64f * a));
         edge(ink, x, y, w, h, r, a, 0xffffffff, .5f);
-        ink.ring(x + 4.5f, y + 4.5f, w - 9, h - 9, r - 4.5f, 1.4f, Cord.alpha(0xff9fd0ff, .26f * a), Cord.alpha(0xffffc79a, .24f * a));
-        ink.ring(x + 1, y + 1, w - 2, h - 2, r - 1, 2, Cord.alpha(0xffffffff, .88f * a), Cord.alpha(0xffffffff, .34f * a));
+        ink.ring(x + 4.5f, y + 4.5f, w - 9, h - 9, r - 4.5f, 1.4f, Slider.alpha(0xff9fd0ff, .26f * a), Slider.alpha(0xffffc79a, .24f * a));
+        ink.ring(x + 1, y + 1, w - 2, h - 2, r - 1, 2, Slider.alpha(0xffffffff, .88f * a), Slider.alpha(0xffffffff, .34f * a));
     }
     /** A luz se acumula perto da borda, como na beira de uma lente. */
     private static void edge(Ink ink, float x, float y, float w, float h, float r, float a, int bottom, float power) {
         for (int i = 0; i < 6; i++) {
             float g = 2 + i * 2.4f, k = (1 - i / 6f) * (1 - i / 6f) * power * a;
-            ink.ring(x + g, y + g, w - g * 2, h - g * 2, r - g, 2.6f, Cord.alpha(0xffffffff, .34f * k), Cord.alpha(bottom, .30f * k));
+            ink.ring(x + g, y + g, w - g * 2, h - g * 2, r - g, 2.6f, Slider.alpha(0xffffffff, .34f * k), Slider.alpha(bottom, .30f * k));
         }
     }
     private void bubble(Ink ink, float x, float y, float w, float h, float a) {
         float r = h / 2, l = x - w / 2, t = y - r;
-        for (int i = 4; i > 0; i--) ink.round(l - i * 2, t - i * 2 + 4, w + i * 4, h + i * 4, r + i * 2, 0, Cord.alpha(0xff000000, .07f * a));
-        ink.round(l, t, w, h, r, Cord.alpha(0xffffffff, .20f * a), Cord.alpha(Cord.blend(0xffffffff, accent, .8f), (.34f + .3f * press) * a));
-        ink.round(l + 2, y, w - 4, r - 2, r - 2, Cord.alpha(accent, 0), Cord.alpha(accent, .20f * a));
+        for (int i = 4; i > 0; i--) ink.round(l - i * 2, t - i * 2 + 4, w + i * 4, h + i * 4, r + i * 2, 0, Slider.alpha(0xff000000, .07f * a));
+        ink.round(l, t, w, h, r, Slider.alpha(0xffffffff, .20f * a), Slider.alpha(Slider.blend(0xffffffff, accent, .8f), (.34f + .3f * press) * a));
+        ink.round(l + 2, y, w - 4, r - 2, r - 2, Slider.alpha(accent, 0), Slider.alpha(accent, .20f * a));
         edge(ink, l, t, w, h, r, a, accent, 1.3f);
-        ink.ring(l + 1, t + 1, w - 2, h - 2, r - 1, 1.9f, Cord.alpha(0xffffffff, .95f * a), Cord.alpha(Cord.blend(accent, 0xffffffff, .3f), .9f * a));
+        ink.ring(l + 1, t + 1, w - 2, h - 2, r - 1, 1.9f, Slider.alpha(0xffffffff, .95f * a), Slider.alpha(Slider.blend(accent, 0xffffffff, .3f), .9f * a));
     }
 }

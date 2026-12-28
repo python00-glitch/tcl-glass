@@ -28,8 +28,8 @@ public final class Overlay extends AccessibilityService {
     private AudioManager audio;
     private SharedPreferences own;
     private Brush brush;
-    private Sheet cordSheet, pillSheet;
-    private final Cord cord = new Cord();
+    private Sheet slideSheet, pillSheet;
+    private final Slider slider = new Slider();
     private final Pill pill = new Pill(new Pill.Act() { @Override public void done(Pill.Item i, int option) { act(i, option); } });
     private final List<String> inputs = new ArrayList<>();
     private boolean learning, mine, passing;
@@ -41,7 +41,7 @@ public final class Overlay extends AccessibilityService {
         audio = (AudioManager) getSystemService(AUDIO_SERVICE);
         own = getSharedPreferences("pilula", MODE_PRIVATE);
         brush = new Brush(this);
-        cordSheet = new Sheet(false);
+        slideSheet = new Sheet(false);
         pillSheet = new Sheet(true);
         registerReceiver(orders, new IntentFilter(ACTION), "android.permission.DUMP", handler);     // só a depuração tem essa permissão
         IntentFilter f = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
@@ -53,7 +53,7 @@ public final class Overlay extends AccessibilityService {
     @Override public void onInterrupt() { }
     @Override public void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        if (own != null) { unregisterReceiver(orders); unregisterReceiver(system); cordSheet.drop(); pillSheet.drop(); }
+        if (own != null) { unregisterReceiver(orders); unregisterReceiver(system); slideSheet.drop(); pillSheet.drop(); }
         super.onDestroy();
     }
 
@@ -124,18 +124,18 @@ public final class Overlay extends AccessibilityService {
         else if (++stuck >= 2) {
             passing = true;
             handler.postDelayed(new Runnable() { @Override public void run() { passing = false; stuck = 0; } }, 10 * 60_000);
-            cord.hide();
+            slider.hide();
             Log.i("TclGlass", "volume não obedece aqui; fica com a TV");
             return false;
         }
-        cord.accent = accent();
-        cord.set(quiet && now == 0 ? was : now, max, quiet || now == 0, step);
-        cordSheet.show();
-        handler.removeCallbacks(hideCord);
-        handler.postDelayed(hideCord, 1700);
+        slider.accent = accent();
+        slider.set(quiet && now == 0 ? was : now, max, quiet || now == 0);
+        slideSheet.show();
+        handler.removeCallbacks(hideSlider);
+        handler.postDelayed(hideSlider, 1700);
         return true;
     }
-    private final Runnable hideCord = new Runnable() { @Override public void run() { cord.hide(); cordSheet.wake(); } };
+    private final Runnable hideSlider = new Runnable() { @Override public void run() { slider.hide(); slideSheet.wake(); } };
     private int accent() { return Theme.of(shared().getString("theme", "black")).dot; }
     /** As escolhas da tela principal, que vive em outro processo: relê o arquivo se mudou. */
     @SuppressWarnings("deprecation") private SharedPreferences shared() { return getSharedPreferences("tela", MODE_MULTI_PROCESS); }
@@ -270,7 +270,7 @@ public final class Overlay extends AccessibilityService {
                 Point s = new Point();
                 windows.getDefaultDisplay().getRealSize(s);
                 brush.k = s.x / 1600f;
-                WindowManager.LayoutParams p = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, Math.round((menu ? Pill.H : Cord.H) * brush.k),
+                WindowManager.LayoutParams p = new WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, Math.round((menu ? Pill.H : Slider.H) * brush.k),
                         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
                         | (menu ? 0 : WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE), PixelFormat.TRANSLUCENT);
@@ -291,9 +291,9 @@ public final class Overlay extends AccessibilityService {
             brush.on(c);
             boolean busy, gone;
             if (menu) { pill.step(dt, brush); pill.draw(brush); busy = pill.busy(); gone = pill.gone(); }
-            else { cord.step(dt); cord.draw(brush); busy = cord.busy(); gone = cord.gone(); }
+            else { slider.step(dt); slider.draw(brush); busy = slider.busy(); gone = slider.gone(); }
             last = busy ? now : 0;
-            if (gone) handler.post(new Runnable() { @Override public void run() { if (menu ? pill.gone() : cord.gone()) drop(); } });
+            if (gone) handler.post(new Runnable() { @Override public void run() { if (menu ? pill.gone() : slider.gone()) drop(); } });
             else if (busy) postInvalidateOnAnimation();
         }
 
